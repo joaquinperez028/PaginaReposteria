@@ -35,7 +35,7 @@ function Pantalla({ perfil, cerrar }: { perfil: Perfil | null; cerrar: () => voi
     case 'escanear':
       return <Escaner key={params.toString()} recetaId={params.get('receta') ?? undefined} demo={params.get('demo') ?? undefined} manual={params.has('manual')} />
     case 'ingrediente':
-      return <FichaIngrediente id={id} />
+      return <FichaIngrediente key={id} id={id} />
     case 'ingredientes':
       return <ListaIngredientes />
     case 'puntos':
