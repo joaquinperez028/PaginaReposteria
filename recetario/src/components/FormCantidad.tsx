@@ -14,21 +14,25 @@ export function FormCantidad({
 }: {
   item: ItemCatalogo
   textoBoton: string
-  alConfirmar: (cantidad: number, unidad: Unidad) => void
+  alConfirmar: (cantidad: number, unidad: Unidad) => void | Promise<void>
   secundario?: ReactNode
 }) {
   const unidades = unidadesCompatibles(unidadBase(item))
   const [unidad, setUnidad] = useState<Unidad>(unidades.includes('g') ? 'g' : unidades.includes('ml') ? 'ml' : unidades[0])
   const [texto, setTexto] = useState('')
+  const [guardando, setGuardando] = useState(false)
   const cantidad = Number(texto.replace(',', '.'))
   const valida = texto !== '' && Number.isFinite(cantidad) && cantidad > 0
 
   return (
     <form
       className="flex flex-col gap-3.5"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault()
-        if (valida) alConfirmar(cantidad, unidad)
+        if (!valida || guardando) return
+        setGuardando(true)
+        try { await alConfirmar(cantidad, unidad) }
+        finally { setGuardando(false) }
       }}
     >
       <div className="flex items-end gap-2.5">
@@ -62,10 +66,10 @@ export function FormCantidad({
         {secundario}
         <button
           type="submit"
-          disabled={!valida}
+          disabled={!valida || guardando}
           className="h-14 flex-[2] rounded-2xl bg-frutilla text-base font-semibold text-tarjeta disabled:opacity-45"
         >
-          {textoBoton}
+          {guardando ? 'Guardando…' : textoBoton}
         </button>
       </div>
     </form>

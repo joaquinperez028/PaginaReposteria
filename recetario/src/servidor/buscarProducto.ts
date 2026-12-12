@@ -12,7 +12,8 @@
 //
 // `?diagnostico=1` devuelve el estado de cada fuente, para saber cuáles responden.
 import type { Presentacion } from '../lib/costeo'
-import { parsearPresentacion } from '../lib/presentacion'
+import { parsearPresentacion } from '../lib/presentacion.js'
+import type { EtiquetaProducto } from '../lib/tipos'
 
 export interface ResultadoProducto {
   fuente: string
@@ -26,6 +27,9 @@ export interface ResultadoProducto {
   precio?: number
   moneda?: 'UYU' | 'ARS' | 'BRL'
   imagen?: string
+  variante?: string
+  categoria?: string
+  etiqueta?: EtiquetaProducto
 }
 
 export interface EstadoFuente {
@@ -72,26 +76,76 @@ const OPEN_FACTS = [
   { id: 'openpetfoodfacts', nombre: 'Open Pet Food Facts', host: 'world.openpetfoodfacts.org' },
 ]
 
-function fuenteOpenFacts(f: (typeof OPEN_FACTS)[number]): Fuente {
+interface ProductoOpenFacts {
+  product_name?: string
+  product_name_es?: string
+  product_name_pt?: string
+  brands?: string
+  quantity?: string
+  image_front_small_url?: string
+  product_quantity?: number
+  product_quantity_unit?: string
+  categories?: string
+  ingredients_text?: string
+  ingredients_text_es?: string
+  allergens?: string
+  allergens_tags?: string[]
+  nutriments?: Record<string, number | string>
+  nutrition_data_per?: string
+  serving_size?: string
+}
+
+const CAMPOS_OFF = 'product_name,product_name_es,product_name_pt,brands,quantity,product_quantity,product_quantity_unit,image_front_small_url,categories,ingredients_text,ingredients_text_es,allergens,allergens_tags,nutriments,nutrition_data_per,serving_size'
+
+function nutricionOpenFacts(p: ProductoOpenFacts, presentacion?: Presentacion) {
+  const porcion = p.nutrition_data_per === 'serving'
+  const base = porcion ? `por porción${p.serving_size ? ` (${p.serving_size})` : ''}` :
+    presentacion && ['ml', 'l'].includes(presentacion.unidad) ? 'por 100 ml' : 'por 100 g'
+  const sufijo = porcion ? 'serving' : '100g'
+  const campos = [
+    ['energy-kcal', 'Energía', 'kcal'], ['fat', 'Grasas', 'g'], ['saturated-fat', 'Grasas saturadas', 'g'],
+    ['carbohydrates', 'Carbohidratos', 'g'], ['sugars', 'Azúcares', 'g'], ['fiber', 'Fibra', 'g'],
+    ['proteins', 'Proteínas', 'g'], ['salt', 'Sal', 'g'], ['sodium', 'Sodio', 'g'],
+  ]
+  const valores = campos.flatMap(([clave, nombre, unidad]) => {
+    const valor = p.nutriments?.[`${clave}_${sufijo}`]
+    return typeof valor === 'number' ? [`${nombre}: ${valor.toLocaleString('es-UY')} ${unidad}`] : []
+  })
+  return valores.length ? `${base}\n${valores.join('\n')}` : undefined
+}
+
+function fuenteOpenFacts(f: (typeof OPEN_FACTS)[number], permiteFichaParcial = false): Fuente {
   return {
     id: f.id,
     buscar: async (codigo) => {
-      const r = await obtenerJson<{
-        status?: number
-        product?: { product_name?: string; product_name_es?: string; product_name_pt?: string; brands?: string; quantity?: string; image_front_small_url?: string }
-      }>(`https://${f.host}/api/v2/product/${codigo}.json?fields=product_name,product_name_es,product_name_pt,brands,quantity,image_front_small_url`)
+      const url = (c: string) => `https://${f.host}/api/v2/product/${c}.json?fields=${CAMPOS_OFF}`
+      let r = await obtenerJson<{ status?: number; product?: ProductoOpenFacts }>(url(codigo))
+      if (!r.ok && r.noEsta && /^0\d{12}$/.test(codigo) && f.id === 'openfoodfacts') {
+        r = await obtenerJson(url(codigo.slice(1)))
+      }
       if (!r.ok) return r
       const p = r.datos.product
       const nombre = p?.product_name_es || p?.product_name || p?.product_name_pt
-      if (r.datos.status === 0 || !nombre) return null
+      if (r.datos.status === 0 || !p || (!nombre && !(permiteFichaParcial && p.image_front_small_url))) return null
+      const presentacion = parsearPresentacion(p.quantity) ??
+        parsearPresentacion(p.product_quantity && p.product_quantity_unit ? `${p.product_quantity} ${p.product_quantity_unit}` : undefined) ??
+        parsearPresentacion(nombre)
       return {
         fuente: f.id,
         fuenteNombre: f.nombre,
         pais: 'Mundial',
-        nombre,
-        marca: p?.brands?.split(',')[0]?.trim() || undefined,
-        presentacion: parsearPresentacion(p?.quantity) ?? parsearPresentacion(nombre),
-        imagen: p?.image_front_small_url,
+        nombre: nombre ?? '',
+        marca: p.brands?.split(',')[0]?.trim() || undefined,
+        presentacion,
+        imagen: p.image_front_small_url,
+        categoria: p.categories?.split(',').at(-1)?.trim().replace(/^\w{2}:/, '') || undefined,
+        etiqueta: {
+          fuente: f.nombre,
+          enlace: `https://${f.host}/product/${codigo}`,
+          ingredientes: p.ingredients_text_es || p.ingredients_text || undefined,
+          alergenos: p.allergens?.trim() || p.allergens_tags?.map(t => t.replace(/^\w{2}:/, '')).join(', ') || undefined,
+          nutricion: nutricionOpenFacts(p, presentacion),
+        },
       }
     },
   }
@@ -197,16 +251,17 @@ const fuenteUpc: Fuente = {
 /** Orden de preferencia: Uruguay → bases abiertas → Argentina/Brasil → internacional. */
 const FUENTES: Fuente[] = [
   ...TIENDAS_VTEX.filter((t) => t.pais === 'UY').map(fuenteVtex),
-  ...OPEN_FACTS.map(fuenteOpenFacts),
+  ...OPEN_FACTS.map((fuente) => fuenteOpenFacts(fuente)),
   fuenteCosmos,
   ...TIENDAS_VTEX.filter((t) => t.pais !== 'UY').map(fuenteVtex),
   fuenteUpc,
 ]
+const FUENTE_APP = fuenteOpenFacts(OPEN_FACTS[0], true)
 
-export async function buscarProductoConDiagnostico(codigo: string): Promise<{ resultados: ResultadoProducto[]; fuentes: EstadoFuente[] }> {
+export async function buscarProductoConDiagnostico(codigo: string, soloOff = false): Promise<{ resultados: ResultadoProducto[]; fuentes: EstadoFuente[] }> {
   if (!/^\d{8,14}$/.test(codigo)) return { resultados: [], fuentes: [] }
   const salidas = await Promise.all(
-    FUENTES.map(async (f): Promise<{ resultado?: ResultadoProducto; estado: EstadoFuente }> => {
+    (soloOff ? [FUENTE_APP] : FUENTES).map(async (f): Promise<{ resultado?: ResultadoProducto; estado: EstadoFuente }> => {
       const inicio = Date.now()
       if (f.configurada && !f.configurada()) {
         return { estado: { fuente: f.id, estado: 'sin-configurar', detalle: 'falta el token', ms: 0 } }

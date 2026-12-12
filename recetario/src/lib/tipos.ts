@@ -10,7 +10,7 @@ export interface PuntoVenta {
 }
 
 export interface PrecioEnPunto {
-  puntoId: string
+  puntoId?: string
   /** Lo que se pagó por la presentación (ej. $99 por 900 ml). */
   precio: number
   /** Si en este punto se vende en otro tamaño que el habitual del producto. */
@@ -19,13 +19,27 @@ export interface PrecioEnPunto {
   fuente?: 'manual' | 'web' // 'web' = tomado de la tienda online del supermercado
 }
 
+export interface EtiquetaProducto {
+  fuente: string
+  enlace?: string
+  ingredientes?: string
+  alergenos?: string
+  nutricion?: string
+}
+
 export interface ItemCatalogo {
   id: string
   tipo: 'ingrediente' | 'insumo'
   nombre: string
   marca?: string
+  variante?: string
   codigo?: string
+  codigoInterno?: string
   categoria: string
+  contenidoNeto?: Presentacion
+  etiqueta?: EtiquetaProducto
+  creditoFoto?: string
+  fotoId?: string
   /** Presentación habitual de compra: 1 kg, 500 g, 900 ml, 30 u… */
   presentacion: Presentacion
   merma: number // 0–1
@@ -64,6 +78,7 @@ export interface Paso {
 
 export type Rendimiento =
   | { tipo: 'peso'; totalGramos: number; porcionGramos: number }
+  | { tipo: 'volumen'; totalMl: number; porcionMl: number }
   | { tipo: 'unidades'; cantidad: number }
 
 export interface Receta {
@@ -77,8 +92,15 @@ export interface Receta {
   pasos: Paso[]
   precioVenta?: { precio: number; metodo: MetodoPrecio }
   notas?: string
+  numeroFicha?: string
+  preparacionMin?: number
+  coccionMin?: number
+  emplatado?: string
+  utensilios?: string
+  nutricion?: string
   tono: string
   foto?: string
+  fotoId?: string
 }
 
 export interface Configuracion {

@@ -3,6 +3,7 @@ import { useDatos } from '../data/almacen'
 import { InsigniaEstado, Lista, Miniatura, Nota, Seccion } from '../components/comunes'
 import { BuscarCatalogo } from '../components/BuscarCatalogo'
 import { PanelCalcular } from '../components/PanelCalcular'
+import { FormReceta } from '../components/FormReceta'
 import { IconoAtras, IconoBuscar, IconoEditar, IconoEscanear } from '../components/Iconos'
 import { analizarPrecio, precioPorMetodo, redondearVendible } from '../lib/costeo'
 import { costo, duracion, numero, pesos, porcentaje } from '../lib/formato'
@@ -15,6 +16,7 @@ export function DetalleReceta({ id }: { id?: string }) {
   const [calcular, setCalcular] = useState(false)
   const [buscar, setBuscar] = useState(false)
   const [verPasos, setVerPasos] = useState(false)
+  const [editar, setEditar] = useState(false)
 
   if (!receta) {
     return (
@@ -67,7 +69,7 @@ export function DetalleReceta({ id }: { id?: string }) {
           <a href="#/" aria-label="Volver a recetas" className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
             <IconoAtras tam={20} />
           </a>
-          <button aria-label="Editar receta" className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
+          <button aria-label="Editar receta" onClick={() => setEditar(true)} className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
             <IconoEditar tam={20} />
           </button>
         </div>
@@ -83,14 +85,20 @@ export function DetalleReceta({ id }: { id?: string }) {
           <span>
             {receta.rendimiento.tipo === 'peso'
               ? `${calc.porciones} porciones de ${receta.rendimiento.porcionGramos} g`
-              : `${calc.porciones} unidades`}
+              : receta.rendimiento.tipo === 'volumen' ? `${calc.porciones} porciones de ${receta.rendimiento.porcionMl} ml` : `${calc.porciones} unidades`}
           </span>
           {receta.rendimiento.tipo === 'peso' && <span>{numero(receta.rendimiento.totalGramos / 1000)} kg</span>}
+          {receta.rendimiento.tipo === 'volumen' && <span>{numero(receta.rendimiento.totalMl / 1000)} l</span>}
           <span>{duracion(calc.minutosTotales)}</span>
         </div>
+        <a href={`#/receta/${receta.id}/ficha`} className="flex min-h-11 items-center justify-center rounded-xl border border-borde-fuerte bg-tarjeta text-sm font-semibold text-cacao no-underline">
+          Imprimir / Guardar PDF
+        </a>
       </section>
 
-      {/* Tarjeta del precio: lo más importante de la pantalla. Borde punteado tipo ticket. */}
+      {receta.notas && <p className="mx-5 my-2 whitespace-pre-wrap text-sm text-tinta-media">{receta.notas}</p>}
+
+      {/* Tarjeta del precio: borde punteado tipo ticket. */}
       <section className="mx-4 mt-3 flex flex-col gap-3.5 rounded-[22px] border-2 border-dashed border-cacao bg-tarjeta p-[18px]">
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-semibold text-tinta-media">
@@ -240,13 +248,13 @@ export function DetalleReceta({ id }: { id?: string }) {
           recargoRapido={config.recargoRapido}
           inicial={receta.precioVenta?.metodo}
           alCerrar={() => setCalcular(false)}
-          alGuardar={(p, metodo) => {
-            despachar({ tipo: 'guardarPrecio', recetaId: receta.id, precio: p, metodo })
-            setCalcular(false)
+          alGuardar={async (p, metodo) => {
+            if (await despachar({ tipo: 'guardarPrecio', recetaId: receta.id, precio: p, metodo })) setCalcular(false)
           }}
         />
       )}
       {buscar && <BuscarCatalogo recetaId={receta.id} alCerrar={() => setBuscar(false)} />}
+      {editar && <FormReceta inicial={receta} alCerrar={() => setEditar(false)} />}
     </div>
   )
 }

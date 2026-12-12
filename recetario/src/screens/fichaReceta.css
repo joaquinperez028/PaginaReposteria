@@ -1,0 +1,189 @@
+@page {
+  size: A4 portrait;
+  margin: 13mm 14mm;
+}
+
+.vista-ficha {
+  padding-bottom: 12px;
+}
+
+.ficha-receta {
+  margin: 0 8px;
+  min-height: auto;
+  aspect-ratio: 210 / 297;
+  background: #fff;
+  color: #29211f;
+  padding: clamp(11px, 4vw, 20px);
+  font-family: 'Figtree', sans-serif;
+  font-size: clamp(11px, 3vw, 14px);
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 6px #28171120;
+}
+
+.ficha-receta h1,
+.ficha-receta h2,
+.ficha-receta p,
+.ficha-receta dl,
+.ficha-receta dd {
+  margin: 0;
+}
+
+.ficha-receta h1 {
+  font-family: 'Bricolage Grotesque Variable', sans-serif;
+  margin: 0.15em 0 0.6em;
+  font-size: 2.05em;
+  line-height: 1.05;
+}
+
+.ficha-cabecera {
+  border-top: 0.24em solid #84233d;
+  padding-top: 0.8em;
+}
+
+.ficha-cabecera > p {
+  color: #84233d;
+  font-weight: 700;
+}
+
+.ficha-cabecera dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45em 1em;
+  padding: 0.65em 0;
+  border-block: 1px solid #d2c8c3;
+}
+
+.ficha-receta dt {
+  font-weight: 700;
+}
+
+.ficha-seccion {
+  margin-top: 1.1em;
+}
+
+.ficha-seccion h2 {
+  border-bottom: 1px solid #d2c8c3;
+  margin-bottom: 0.35em;
+  padding-bottom: 0.18em;
+  color: #702238;
+  font-size: 1.15em;
+  font-weight: 700;
+}
+
+.ficha-seccion p,
+.ficha-seccion li {
+  white-space: pre-line;
+}
+
+.ficha-receta table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.ficha-receta th,
+.ficha-receta td {
+  border-bottom: 1px solid #ded6d2;
+  padding: 0.35em 0.38em;
+  vertical-align: top;
+  text-align: right;
+}
+
+.ficha-receta th:first-child,
+.ficha-receta td:first-child {
+  text-align: left;
+  width: 36%;
+}
+
+.ficha-receta th {
+  background: #f5eeeb;
+  color: #432a30;
+}
+
+.ficha-receta th:nth-child(2),
+.ficha-receta th:nth-child(3),
+.ficha-receta td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.ficha-receta small {
+  display: block;
+  color: #62514d;
+  font-size: 0.9em;
+}
+
+.ficha-totales dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0.28em 0;
+  border-bottom: 1px solid #ded6d2;
+}
+
+.ficha-totales dd {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ficha-metodo {
+  display: flow-root;
+}
+
+.ficha-metodo ol {
+  margin: 0.35em 0 0;
+  padding-left: 1.75em;
+  list-style-type: decimal;
+}
+
+.ficha-metodo li {
+  margin: 0 0 0.55em;
+  padding-left: 0.25em;
+}
+
+.ficha-metodo li small {
+  display: inline;
+  white-space: nowrap;
+}
+
+.ficha-metodo figure {
+  float: right;
+  width: 38%;
+  margin: 0.25em 0 0.65em 1em;
+  border: 1px solid #ded6d2;
+  padding: 0.25em;
+}
+
+.ficha-metodo img {
+  display: block;
+  width: 100%;
+  max-height: 65mm;
+  object-fit: contain;
+}
+
+@media print {
+  .controles-ficha { display: none; }
+  html, body, #root, #root > div { margin: 0; min-height: auto; max-width: none; background: #fff; }
+  .vista-ficha { padding: 0; }
+  .ficha-receta {
+    margin: 0;
+    padding: 0;
+    font-size: 10.5pt;
+    line-height: 1.24;
+    box-shadow: none;
+    aspect-ratio: auto;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .ficha-receta thead { display: table-header-group; }
+  .ficha-receta th,
+  .ficha-receta td { padding-block: 0.24em; }
+  .ficha-receta tr,
+  .ficha-cabecera,
+  .ficha-totales dl > div,
+  .ficha-metodo figure { break-inside: avoid; }
+  .ficha-seccion h2 { break-after: avoid; }
+  .ficha-seccion p,
+  .ficha-seccion li { orphans: 2; widows: 2; }
+}
+

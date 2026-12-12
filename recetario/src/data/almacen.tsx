@@ -1,77 +1,199 @@
-// Estado de la app en memoria. Próximo paso: reemplazar por RxDB (offline) + replicación con Supabase.
-import { createContext, useContext, useMemo, useReducer, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { MetodoPrecio } from '../lib/costeo'
 import type { Configuracion, Equipo, ItemCatalogo, LineaReceta, PrecioEnPunto, PuntoVenta, Receta } from '../lib/tipos'
-import { catalogoEjemplo, equiposEjemplo, puntosEjemplo, recetasEjemplo } from './ejemplo'
+import { claveCodigo } from '../lib/codigo'
+import { abrirBase, version, type Base, type Registro } from './base'
+import { registrosEjemplo } from './ejemplo'
 
-interface Estado {
+const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
+type Accion =
+  | { tipo: 'guardarPrecio'; recetaId: string; precio: number; metodo: MetodoPrecio }
+  | { tipo: 'agregarLinea'; recetaId: string; linea: LineaReceta }
+  | { tipo: 'agregarItem'; item: ItemCatalogo; punto?: PuntoVenta; uso?: { recetaId: string; linea: LineaReceta } }
+  | { tipo: 'actualizarPrecio'; itemId: string; precio: PrecioEnPunto; punto?: PuntoVenta; usarEnCosteo?: boolean }
+  | { tipo: 'editarItem'; item: ItemCatalogo; foto?: string | null }
+  | { tipo: 'guardarReceta'; receta: Receta; cantidades: Record<string, number>; foto?: string | null }
+
+export const USUARIO_LOCAL = 'local'
+const bases = new Map<string, Promise<Base>>()
+
+function baseDelUsuario(usuario: string) {
+  let apertura = bases.get(usuario)
+  if (!apertura) {
+    apertura = abrirBase(`recetario-${usuario}`).then(async (base) => {
+      if (usuario === USUARIO_LOCAL) {
+        const semilla = await base.registros.bulkInsert(registrosEjemplo(usuario))
+        if (semilla.error.some((error) => error.status !== 409)) {
+          await base.db.close()
+          throw new Error('No se cargaron los datos de ejemplo.')
+        }
+      }
+      return base
+    }).catch((error) => {
+      bases.delete(usuario)
+      throw error
+    })
+    bases.set(usuario, apertura)
+  }
+  return apertura
+}
+
+async function aplicar(base: Base, usuario: string, accion: Accion) {
+  async function crear(id: string, dato: object) {
+    await base.registros.insert({ id, contenido: JSON.stringify(dato), creado_por: usuario, ...version(usuario) })
+  }
+  async function cambiar<T>(id: string, editar: (dato: T) => T) {
+    const doc = await base.registros.findOne(id).exec()
+    if (!doc) throw new Error('El registro ya no está disponible.')
+    await doc.incrementalModify((actual: Registro) => ({
+      ...actual, ...version(usuario, actual.editado),
+      contenido: JSON.stringify(editar(JSON.parse(actual.contenido) as T)),
+    }))
+  }
+  async function guardarFoto(datos: string) {
+    const id = nuevoId()
+    await base.fotos.insert({ id, datos, subida: false })
+    return id
+  }
+  async function agregarLinea(recetaId: string, linea: LineaReceta) {
+    await cambiar<Receta>(`receta:${recetaId}`, (receta) =>
+      receta.lineas.some((actual) => actual.id === linea.id) ? receta : { ...receta, lineas: [...receta.lineas, linea] })
+  }
+  if ('punto' in accion && accion.punto) {
+    const id = `punto:${accion.punto.id}`
+    if (!await base.registros.findOne(id).exec()) {
+      try {
+        await crear(id, accion.punto)
+      } catch (error) {
+        if (!await base.registros.findOne(id).exec()) throw error
+      }
+    }
+  }
+  switch (accion.tipo) {
+    case 'actualizarPrecio':
+      await cambiar<ItemCatalogo>(`catalogo:${accion.itemId}`, (item) => ({
+        ...item,
+        precios: [...item.precios.filter((p) => p.puntoId !== accion.precio.puntoId), accion.precio],
+        puntoPreferidoId: accion.usarEnCosteo || !item.puntoPreferidoId ? accion.precio.puntoId : item.puntoPreferidoId,
+      }))
+      break
+    case 'agregarItem': {
+      const { foto, ...item } = accion.item
+      const clave = claveCodigo(item.codigo)
+      const id = `catalogo:${item.id}`
+      if (clave) {
+        const otro = (await base.registros.find().exec()).find(doc => doc.id !== id && doc.id.startsWith('catalogo:') &&
+          claveCodigo((JSON.parse(doc.contenido) as ItemCatalogo).codigo) === clave)
+        if (otro) throw new Error('Ese código ya está en el catálogo.')
+      }
+      if (!await base.registros.findOne(id).exec()) {
+        const fotoId = foto ? await guardarFoto(foto) : undefined
+        try { await crear(id, { ...item, fotoId }) }
+        catch (error) { if (!await base.registros.findOne(id).exec()) throw error }
+      }
+      if (accion.uso) await agregarLinea(accion.uso.recetaId, accion.uso.linea)
+      break
+    }
+    case 'editarItem': {
+      const { foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId, ...campos } = accion.item
+      const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
+      await cambiar<ItemCatalogo>(`catalogo:${campos.id}`, (actual) => ({
+        ...actual, ...campos,
+        ...(accion.foto !== undefined ? { fotoId, foto: undefined } : {}),
+      }))
+      break
+    }
+    case 'guardarPrecio':
+      await cambiar<Receta>(`receta:${accion.recetaId}`, (receta) => ({
+        ...receta, precioVenta: { precio: accion.precio, metodo: accion.metodo },
+      }))
+      break
+    case 'agregarLinea':
+      await agregarLinea(accion.recetaId, accion.linea)
+      break
+    case 'guardarReceta': {
+      const { foto: _foto, fotoId: _fotoId, lineas, precioVenta, ...campos } = accion.receta
+      const id = `receta:${campos.id}`
+      const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
+      const fotoActualizada = accion.foto === undefined ? {} : { fotoId, foto: undefined }
+      if (!await base.registros.findOne(id).exec()) {
+        await crear(id, { ...campos, lineas, precioVenta, ...fotoActualizada })
+      } else {
+        await cambiar<Receta>(id, (receta) => ({
+          ...receta, ...campos, ...fotoActualizada,
+          lineas: receta.lineas.map((linea) => Object.hasOwn(accion.cantidades, linea.id)
+            ? { ...linea, cantidad: accion.cantidades[linea.id] } : linea),
+        }))
+      }
+      break
+    }
+  }
+}
+
+interface Datos {
+  base: Base
   recetas: Receta[]
   catalogo: ItemCatalogo[]
   puntos: PuntoVenta[]
   equipos: Equipo[]
   config: Configuracion
+  despachar: (accion: Accion) => Promise<boolean>
 }
 
-type Accion =
-  | { tipo: 'guardarPrecio'; recetaId: string; precio: number; metodo: MetodoPrecio }
-  | { tipo: 'agregarLinea'; recetaId: string; linea: LineaReceta }
-  | { tipo: 'agregarItem'; item: ItemCatalogo; punto?: PuntoVenta }
-  /** Carga o reemplaza el precio de un producto en un punto de venta (crea el punto si es nuevo). */
-  | { tipo: 'actualizarPrecio'; itemId: string; precio: PrecioEnPunto; punto?: PuntoVenta; usarEnCosteo?: boolean }
+const Contexto = createContext<Datos | null>(null)
 
-function conPunto(puntos: PuntoVenta[], punto?: PuntoVenta) {
-  return punto && !puntos.some((p) => p.id === punto.id) ? [...puntos, punto] : puntos
-}
+export function ProveedorDatos({ usuario, children }: { usuario: string; children: ReactNode }) {
+  const [base, setBase] = useState<Base>()
+  const [registros, setRegistros] = useState<readonly Registro[]>()
+  const [fotos, setFotos] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
 
-function reducir(estado: Estado, accion: Accion): Estado {
-  switch (accion.tipo) {
-    case 'actualizarPrecio':
-      return {
-        ...estado,
-        puntos: conPunto(estado.puntos, accion.punto),
-        catalogo: estado.catalogo.map((i) =>
-          i.id === accion.itemId
-            ? {
-                ...i,
-                precios: [...i.precios.filter((p) => p.puntoId !== accion.precio.puntoId), accion.precio],
-                puntoPreferidoId: accion.usarEnCosteo || !i.puntoPreferidoId ? accion.precio.puntoId : i.puntoPreferidoId,
-              }
-            : i,
-        ),
-      }
-    case 'guardarPrecio':
-      return {
-        ...estado,
-        recetas: estado.recetas.map((r) =>
-          r.id === accion.recetaId ? { ...r, precioVenta: { precio: accion.precio, metodo: accion.metodo } } : r,
-        ),
-      }
-    case 'agregarLinea':
-      return {
-        ...estado,
-        recetas: estado.recetas.map((r) =>
-          r.id === accion.recetaId ? { ...r, lineas: [...r.lineas, accion.linea] } : r,
-        ),
-      }
-    case 'agregarItem':
-      return { ...estado, puntos: conPunto(estado.puntos, accion.punto), catalogo: [...estado.catalogo, accion.item] }
+  useEffect(() => {
+    let vigente = true
+    const subs: Array<{ unsubscribe: () => void }> = []
+    void baseDelUsuario(usuario).then((base) => {
+      if (!vigente) return
+      setBase(base)
+      subs.push(base.registros.find().$.subscribe((docs) => setRegistros(docs)))
+      subs.push(base.fotos.find().$.subscribe((docs) =>
+        setFotos(Object.fromEntries(docs.map((doc) => [doc.id, doc.datos])))))
+    }).catch(() => {
+      if (vigente) setError('No pudimos abrir el almacenamiento del dispositivo. Volvé a cargar Recetario.')
+    })
+    return () => {
+      vigente = false
+      subs.forEach((sub) => sub.unsubscribe())
+    }
+  }, [usuario])
+
+  if (!base || !registros) return <p className="p-5" role="status">{error || 'Abriendo el recetario…'}</p>
+  function leer<T>(tipo: string): T[] {
+    return registros!.filter((doc) => doc.id.startsWith(`${tipo}:`)).map((doc) => JSON.parse(doc.contenido) as T)
   }
-}
-
-const inicial: Estado = {
-  recetas: recetasEjemplo,
-  catalogo: catalogoEjemplo,
-  puntos: puntosEjemplo,
-  equipos: equiposEjemplo,
-  config: { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 },
-}
-
-const Contexto = createContext<(Estado & { despachar: (a: Accion) => void }) | null>(null)
-
-export function ProveedorDatos({ children }: { children: ReactNode }) {
-  const [estado, despachar] = useReducer(reducir, inicial)
-  const valor = useMemo(() => ({ ...estado, despachar }), [estado])
-  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>
+  const datos: Datos = {
+    base, config,
+    recetas: leer<Receta>('receta').map((receta) => ({ ...receta, foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
+    catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
+    puntos: leer<PuntoVenta>('punto'),
+    equipos: leer<Equipo>('equipo'),
+    async despachar(accion) {
+      try {
+        await aplicar(base, usuario, accion)
+        setError('')
+        return true
+      } catch (causa) {
+        const mensaje = causa instanceof Error ? causa.message : ''
+        setError(mensaje === 'Ese código ya está en el catálogo.' ? mensaje : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
+        return false
+      }
+    },
+  }
+  return (
+    <Contexto.Provider value={datos}>
+      {error && <p className="fixed inset-x-2 top-2 z-[100] mx-auto max-w-[460px] rounded-xl bg-aviso-fondo px-4 py-2 text-sm text-aviso print:hidden" role="alert">{error}</p>}
+      {children}
+    </Contexto.Provider>
+  )
 }
 
 export function useDatos() {
@@ -80,4 +202,4 @@ export function useDatos() {
   return v
 }
 
-export const nuevoId = () => Math.random().toString(36).slice(2, 10)
+export const nuevoId = () => crypto.randomUUID()

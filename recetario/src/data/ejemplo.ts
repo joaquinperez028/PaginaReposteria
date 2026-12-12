@@ -1,6 +1,18 @@
-// Datos de ejemplo para probar la app mientras no está conectada la base local (RxDB) ni Supabase.
+// Datos iniciales del modo local y del espacio de prueba.
 // Los precios son ilustrativos, no relevados.
 import type { Equipo, ItemCatalogo, PuntoVenta, Receta } from '../lib/tipos'
+
+export function registrosEjemplo(usuario: string) {
+  return [
+    ...recetasEjemplo.map((dato) => [`receta:${dato.id}`, dato] as const),
+    ...catalogoEjemplo.map((dato) => [`catalogo:${dato.id}`, dato] as const),
+    ...puntosEjemplo.map((dato) => [`punto:${dato.id}`, dato] as const),
+    ...equiposEjemplo.map((dato) => [`equipo:${dato.id}`, dato] as const),
+  ].map(([id, dato]) => ({
+    id, contenido: JSON.stringify(dato), editado: 0, revision: crypto.randomUUID(),
+    creado_por: usuario, editado_por: usuario,
+  }))
+}
 
 const DIA = 24 * 60 * 60 * 1000
 const hace = (dias: number) => new Date(Date.now() - dias * DIA).toISOString()
@@ -29,7 +41,7 @@ export const catalogoEjemplo: ItemCatalogo[] = [
     ],
   }),
   ing({
-    id: 'harina', nombre: 'Harina 0000', marca: 'Cañuelas', codigo: '7730205033047', categoria: 'Harinas',
+    id: 'harina', nombre: 'Harina 0000', marca: 'Cañuelas', codigo: '7730376000061', categoria: 'Harinas',
     presentacion: { cantidad: 1, unidad: 'kg' }, usos: ['Masas', 'Tortas'], tono: '#EDE2CB',
     precios: [{ puntoId: 'tienda-inglesa', precio: 45, fecha: hace(5) }],
   }),

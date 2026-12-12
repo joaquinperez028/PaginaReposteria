@@ -2,16 +2,19 @@ import { useState } from 'react'
 import { useDatos } from '../data/almacen'
 import { HojaInferior, Lista, Miniatura, Nota, Seccion } from '../components/comunes'
 import { CamposCompra, type DatosCompra } from '../components/FormCompra'
+import { Etiqueta, FormProducto } from '../components/FormProducto'
 import { textoPresentacion } from '../lib/presentacion'
-import { IconoAtras, IconoCamara } from '../components/Iconos'
+import { IconoAtras, IconoEditar } from '../components/Iconos'
 import { costoAprovechable, unidadesCompatibles } from '../lib/costeo'
 import { costo, haceDias, numero, pesos, porcentaje } from '../lib/formato'
 import { diasDesde, masBarato, precioBase, precioParaCosteo, presentacionDe, unidadBase, usosDeItem } from '../lib/receta'
+import type { PrecioEnPunto } from '../lib/tipos'
 
 export function FichaIngrediente({ id }: { id?: string }) {
   const { catalogo, recetas, equipos, puntos, config, despachar } = useDatos()
   const item = catalogo.find((i) => i.id === id)
-  const [hoja, setHoja] = useState<null | { puntoId?: string }>(null)
+  const [hoja, setHoja] = useState<null | { precio?: PrecioEnPunto }>(null)
+  const [editando, setEditando] = useState(false)
   const [compra, setCompra] = useState<DatosCompra | null>(null)
 
   if (!item) {
@@ -30,7 +33,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
   const base = unidadBase(item)
   const unidad = { kg: 'kg', l: 'litro', u: 'unidad' }[base]
   const abreviada = { kg: 'kg', l: 'l', u: 'u' }[base]
-  const enEdicion = hoja?.puntoId ? item.precios.find((p) => p.puntoId === hoja.puntoId) : undefined
+  const enEdicion = hoja?.precio
 
   return (
     <div className="flex flex-col pb-10">
@@ -44,8 +47,8 @@ export function FichaIngrediente({ id }: { id?: string }) {
           >
             <IconoAtras tam={20} />
           </button>
-          <button aria-label="Cambiar foto" className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
-            <IconoCamara tam={20} />
+          <button aria-label="Editar producto" onClick={() => setEditando(true)} className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
+            <IconoEditar tam={20} />
           </button>
         </div>
       </div>
@@ -56,10 +59,12 @@ export function FichaIngrediente({ id }: { id?: string }) {
             {item.tipo === 'insumo' ? 'Insumo' : 'Ingrediente'}
           </span>
           <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tinta-suave">{item.categoria}</span>
-          <span className="numeros text-[13px] text-tinta-suave">· {item.codigo ?? 'Sin código de barras'}</span>
+          <span className="numeros text-[13px] text-tinta-suave">· {item.codigo ?? (item.codigoInterno ? `Código interno ${item.codigoInterno}` : 'Sin código de barras')}</span>
         </div>
         <h1 className="m-0 font-display text-[34px] font-semibold leading-[1.05]">{item.nombre}</h1>
-        {item.marca && <span className="-mt-1 text-[15px] text-tinta-media">{item.marca}</span>}
+        {(item.marca || item.variante) && <span className="-mt-1 text-[15px] text-tinta-media">{[item.marca, item.variante].filter(Boolean).join(' · ')}</span>}
+        <span className="text-sm text-tinta-media">Contenido neto · {item.contenidoNeto ? textoPresentacion(item.contenidoNeto) : 'Dato no disponible'}</span>
+        {item.creditoFoto && <span className="text-xs text-tinta-suave">Foto: {item.creditoFoto} · CC BY-SA</span>}
         {item.usos.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {item.usos.map((u) => (
@@ -108,12 +113,12 @@ export function FichaIngrediente({ id }: { id?: string }) {
               return (
                 <div key={p.puntoId} className={`flex items-center justify-between gap-3 px-3.5 py-3 ${viejo ? 'bg-aviso-suave' : ''}`}>
                   <span className="flex flex-col gap-1">
-                    <span className="font-sans text-base font-medium">{punto?.nombre ?? 'Punto de venta'}</span>
+                    <span className="font-sans text-base font-medium">{punto?.nombre ?? 'Sin comercio'}</span>
                     <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[13px] ${viejo ? 'text-aviso' : 'text-tinta-suave'}`}>
                       {viejo && <span className="rounded-[5px] bg-aviso-fondo px-1.5 text-xs font-semibold text-aviso">Desactualizado</span>}
                       {!viejo && esBarato && <span className="rounded-[5px] bg-pistacho-claro px-1.5 text-xs font-semibold text-pistacho">Más barato</span>}
                       {!viejo && esUsado && !esBarato && <span className="rounded-[5px] bg-cacao px-1.5 text-xs font-semibold text-fondo">Usado en costeo</span>}
-                      {haceDias(dias)}
+                      <time dateTime={p.fecha}>{new Date(p.fecha).toLocaleDateString('es-UY')} · {haceDias(dias)}</time>
                       {punto?.mapsUrl && (
                         <>
                           {' · '}
@@ -126,7 +131,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
                     </span>
                   </span>
                   <button
-                    onClick={() => setHoja({ puntoId: p.puntoId })}
+                    onClick={() => setHoja({ precio: p })}
                     aria-label={`Editar precio en ${punto?.nombre ?? 'este lugar'}`}
                     className="flex flex-col items-end text-right"
                   >
@@ -148,7 +153,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
             + Punto de venta
           </button>
           <button
-            onClick={() => setHoja({ puntoId: usado?.puntoId })}
+            onClick={() => setHoja({ precio: usado })}
             className="h-[52px] rounded-[14px] bg-frutilla text-[15px] font-semibold text-tarjeta"
           >
             Actualizar precio
@@ -175,21 +180,26 @@ export function FichaIngrediente({ id }: { id?: string }) {
           <p className="m-0 text-tinta-suave">Todavía no está en ninguna receta.</p>
         )}
       </Seccion>
+      <Seccion titulo="Información de etiqueta"><Etiqueta etiqueta={item.etiqueta} /></Seccion>
+      {editando && <HojaInferior titulo="Editar producto" alCerrar={() => setEditando(false)}>
+        <FormProducto inicial={item} textoBoton="Guardar cambios" alCancelar={() => setEditando(false)}
+          alGuardar={async (actualizado, _punto, foto) => {
+            if (await despachar({ tipo: 'editarItem', item: actualizado, foto })) setEditando(false)
+          }} />
+      </HojaInferior>}
       {hoja && (
         <HojaInferior titulo={enEdicion ? 'Actualizar precio' : 'Nuevo precio'} alCerrar={() => setHoja(null)}>
           <CamposCompra
-            key={hoja.puntoId ?? 'nuevo'}
             precioObligatorio
             unidadesPermitidas={unidadesCompatibles(base)}
-            inicial={{ presentacion: presentacionDe(item, enEdicion), precio: enEdicion?.precio, puntoId: hoja.puntoId }}
+            inicial={{ presentacion: presentacionDe(item, enEdicion), precio: enEdicion?.precio, puntoId: enEdicion?.puntoId, fecha: enEdicion?.fecha }}
             onCambio={setCompra}
           />
           <button
             disabled={!compra?.precio}
-            onClick={() => {
+            onClick={async () => {
               if (!compra?.precio) return
-              despachar({ tipo: 'actualizarPrecio', itemId: item.id, precio: compra.precio, punto: compra.puntoNuevo })
-              setHoja(null)
+              if (await despachar({ tipo: 'actualizarPrecio', itemId: item.id, precio: compra.precio, punto: compra.puntoNuevo })) setHoja(null)
             }}
             className="h-14 rounded-2xl bg-frutilla text-base font-semibold text-tarjeta disabled:opacity-45"
           >

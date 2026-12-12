@@ -13,7 +13,14 @@ function apiLocal(): Plugin {
     configureServer(server) {
       server.middlewares.use('/api/producto', async (req, res) => {
         const params = new URL(req.url ?? '/', 'http://local').searchParams
-        const { resultados, fuentes } = await buscarProductoConDiagnostico(params.get('codigo') ?? '')
+        const codigo = params.get('codigo') ?? ''
+        if (!/^\d{8,14}$/.test(codigo)) {
+          res.statusCode = 400
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ error: 'Código inválido' }))
+          return
+        }
+        const { resultados, fuentes } = await buscarProductoConDiagnostico(codigo, params.get('fuente') === 'off')
         res.setHeader('Content-Type', 'application/json; charset=utf-8')
         res.end(JSON.stringify(params.has('diagnostico') ? { resultados, fuentes } : { resultados }, null, 2))
       })
@@ -52,14 +59,7 @@ export default defineConfig(({ mode }) => ({
         // Toda la app queda guardada en el teléfono para funcionar sin conexión.
         globPatterns: ['**/*.{js,css,html,svg,png,wasm,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        // Respaldo del lector (ZXing en WASM) para navegadores sin lector nativo: se descarga la primera vez y queda guardado.
-        runtimeCaching: [
-          {
-            urlPattern: /jsdelivr\.net\/npm\/zxing-wasm/,
-            handler: 'CacheFirst',
-            options: { cacheName: 'lector-codigos', expiration: { maxEntries: 4 } },
-          },
-        ],
+        navigateFallbackDenylist: [/^\/api(?:\/|$)/],
       },
     }),
   ],

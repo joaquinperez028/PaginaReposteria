@@ -1,5 +1,5 @@
 // Función de Vercel (plan gratis): GET /api/producto?codigo=7730205033047  (&diagnostico=1 para ver cada fuente)
-import { buscarProductoConDiagnostico } from '../src/servidor/buscarProducto'
+import { buscarProductoConDiagnostico } from '../src/servidor/buscarProducto.js'
 
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url)
@@ -7,7 +7,7 @@ export async function GET(request: Request): Promise<Response> {
   if (!/^\d{8,14}$/.test(codigo)) {
     return Response.json({ error: 'Código inválido' }, { status: 400 })
   }
-  const { resultados, fuentes } = await buscarProductoConDiagnostico(codigo)
+  const { resultados, fuentes } = await buscarProductoConDiagnostico(codigo, url.searchParams.get('fuente') === 'off')
   const diagnostico = url.searchParams.has('diagnostico')
   return Response.json(
     diagnostico ? { resultados, fuentes } : { resultados },

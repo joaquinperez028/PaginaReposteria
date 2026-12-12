@@ -37,9 +37,10 @@ export function precioBase(item: ItemCatalogo, precio: PrecioEnPunto): number {
 }
 
 export function porciones(receta: Receta): number {
-  return receta.rendimiento.tipo === 'peso'
-    ? Math.floor(receta.rendimiento.totalGramos / receta.rendimiento.porcionGramos)
-    : receta.rendimiento.cantidad
+  const r = receta.rendimiento
+  if (r.tipo === 'peso') return Math.floor(r.totalGramos / r.porcionGramos)
+  if (r.tipo === 'volumen') return Math.floor(r.totalMl / r.porcionMl)
+  return r.cantidad
 }
 
 export interface LineaCalculada {
@@ -78,9 +79,10 @@ export function calcularReceta(receta: Receta, catalogo: ItemCatalogo[], equipos
   for (const linea of receta.lineas) {
     const item = catalogo.find((i) => i.id === linea.itemId)
     if (!item) continue
-    const precio = precioParaCosteo(item, linea.puntoId)
+    const base = unidadBase(item)
+    const precio = baseDe(linea.unidad) === base ? precioParaCosteo(item, linea.puntoId) : undefined
     const merma = linea.merma ?? item.merma
-    const costo = precio ? costoLinea(linea.cantidad, linea.unidad, precioBase(item, precio), unidadBase(item), merma) : 0
+    const costo = precio ? costoLinea(linea.cantidad, linea.unidad, precioBase(item, precio), base, merma) : 0
     lineas.push({ linea, item, precio, merma, costo })
   }
   const energia: EnergiaCalculada[] = []

@@ -3,6 +3,8 @@
 // Si no está (ROM sin servicios de Google, otros navegadores), usa el ponyfill `barcode-detector`,
 // que corre ZXing compilado a WebAssembly.
 import { useEffect, useRef, useState } from 'react'
+import lectorWasm from 'zxing-wasm/reader/zxing_reader.wasm?url'
+import { codigoNormalizado } from '../lib/codigo'
 
 export type EstadoCamara =
   | 'iniciando'
@@ -16,7 +18,7 @@ export type EstadoCamara =
 const FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'] as const
 
 interface Detector {
-  detect(fuente: ImageBitmapSource): Promise<{ rawValue: string }[]>
+  detect(fuente: ImageBitmapSource): Promise<{ rawValue: string; format: string }[]>
 }
 
 interface ConstructorNativo {
@@ -34,14 +36,18 @@ export function obtenerDetector(): Promise<Detector> {
       try {
         const soportados = await Nativo.getSupportedFormats()
         const formatos = FORMATOS.filter((f) => soportados.includes(f))
-        if (formatos.length > 0) return new Nativo({ formats: formatos })
+        if (formatos.length === FORMATOS.length) return new Nativo({ formats: formatos })
       } catch {
         // seguimos con el respaldo
       }
     }
-    const { BarcodeDetector } = await import('barcode-detector/ponyfill')
+    const { BarcodeDetector, prepareZXingModule } = await import('barcode-detector/ponyfill')
+    await prepareZXingModule({ fireImmediately: true, overrides: { locateFile: () => lectorWasm } })
     return new BarcodeDetector({ formats: [...FORMATOS] }) as Detector
-  })()
+  })().catch((error) => {
+    detectorPromesa = undefined
+    throw error
+  })
   return detectorPromesa
 }
 
@@ -49,9 +55,18 @@ export function obtenerDetector(): Promise<Detector> {
 export async function leerDeImagen(archivo: File): Promise<string | undefined> {
   const detector = await obtenerDetector()
   const imagen = await createImageBitmap(archivo)
-  const resultado = await detector.detect(imagen)
-  imagen.close()
-  return resultado[0]?.rawValue
+  try {
+    return await detectarCodigo(detector, imagen)
+  } finally {
+    imagen.close()
+  }
+}
+
+async function detectarCodigo(detector: Detector, fuente: ImageBitmapSource) {
+  for (const lectura of await detector.detect(fuente)) {
+    const codigo = codigoNormalizado(lectura.rawValue, lectura.format)
+    if (codigo) return codigo
+  }
 }
 
 /** Vibración y un "bip" corto al detectar. */
@@ -72,19 +87,19 @@ export function avisarDeteccion() {
   }
 }
 
-const REPETICION_MS = 2500
+const AUSENCIA_MS = 700
 
 /**
  * Abre la cámara trasera y llama a `alDetectar` apenas un código entra en cuadro.
  * Mientras `pausado` es true no informa lecturas (ej. mientras se confirma un producto).
  * Un mismo código no se informa dos veces seguidas mientras siga a la vista.
  */
-export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: boolean) {
+export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: boolean, habilitado: boolean) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const pistaRef = useRef<MediaStreamTrack | null>(null)
   const callback = useRef(alDetectar)
   const pausa = useRef(pausado)
-  const ultimo = useRef({ codigo: '', t: 0 })
+  const ultimo = useRef('')
   const [estado, setEstado] = useState<EstadoCamara>('iniciando')
   const [linterna, setLinterna] = useState({ disponible: false, encendida: false })
   // Los Redmi tienen varias cámaras traseras (principal, gran angular, macro). Se puede elegir y se recuerda.
@@ -97,9 +112,11 @@ export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: 
   })
 
   useEffect(() => {
+    if (!habilitado) return
     let cancelado = false
     let temporizador: number | undefined
     let stream: MediaStream | undefined
+    let sinCodigoDesde: number | undefined
 
     void (async () => {
       if (!window.isSecureContext) {
@@ -150,7 +167,8 @@ export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: 
       const dispositivos = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[])
       const videos = dispositivos.filter((d) => d.kind === 'videoinput')
       const atras = videos.filter((d) => /back|rear|trasera|environment/i.test(d.label))
-      if (!cancelado) setTraseras(atras.length > 0 ? atras : videos)
+      if (cancelado) return
+      setTraseras(atras.length > 0 ? atras : videos)
       setEstado('activa')
 
       let detector: Detector
@@ -158,7 +176,7 @@ export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: 
         detector = await obtenerDetector()
       } catch (e) {
         console.error('No se pudo crear el lector de códigos', e)
-        setEstado('sin-lector')
+        if (!cancelado) setEstado('sin-lector')
         return
       }
 
@@ -166,18 +184,25 @@ export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: 
         if (cancelado) return
         if (!pausa.current && video.readyState >= 2) {
           try {
-            const codigo = (await detector.detect(video))[0]?.rawValue
-            if (codigo) {
-              const ahora = Date.now()
-              const repetido = codigo === ultimo.current.codigo && ahora - ultimo.current.t < REPETICION_MS
-              ultimo.current = { codigo, t: ahora }
-              if (!repetido) callback.current(codigo)
+            const codigo = await detectarCodigo(detector, video)
+            if (cancelado) return
+            if (!pausa.current) {
+              if (codigo) {
+                sinCodigoDesde = undefined
+                if (codigo !== ultimo.current) {
+                  ultimo.current = codigo
+                  callback.current(codigo)
+                }
+              } else {
+                sinCodigoDesde ??= performance.now()
+                if (performance.now() - sinCodigoDesde >= AUSENCIA_MS) ultimo.current = ''
+              }
             }
           } catch {
             // cuadro ilegible: seguimos
           }
         }
-        temporizador = window.setTimeout(ciclo, 120)
+        if (!cancelado) temporizador = window.setTimeout(ciclo, 120)
       }
       void ciclo()
     })()
@@ -188,7 +213,7 @@ export function useLectorCodigos(alDetectar: (codigo: string) => void, pausado: 
       stream?.getTracks().forEach((t) => t.stop())
       pistaRef.current = null
     }
-  }, [camaraId])
+  }, [camaraId, habilitado])
 
   /** Pasa a la siguiente cámara trasera. */
   function cambiarCamara() {

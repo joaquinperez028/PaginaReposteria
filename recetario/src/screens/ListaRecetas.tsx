@@ -8,6 +8,7 @@ import { analizarPrecio, precioPorMetodo, redondearVendible } from '../lib/coste
 import { costo, pesos, porcentaje } from '../lib/formato'
 import { calcularReceta } from '../lib/receta'
 import type { Estado } from '../lib/tipos'
+import { FormReceta } from '../components/FormReceta'
 
 type Filtro = Estado | 'todas'
 
@@ -15,6 +16,7 @@ export function ListaRecetas() {
   const { recetas, catalogo, equipos, config } = useDatos()
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [busqueda, setBusqueda] = useState('')
+  const [creando, setCreando] = useState(false)
   const enLinea = useEnLinea()
 
   const filas = useMemo(() => {
@@ -60,7 +62,7 @@ export function ListaRecetas() {
       <header className="flex flex-col gap-3.5 px-5 pb-3 pt-6">
         <div className="flex items-center justify-between">
           {enLinea ? (
-            <span className="text-sm text-tinta-suave">Espacio compartido</span>
+            <span />
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-aviso-fondo px-2.5 py-1.5 text-[13px] font-medium text-aviso">
               <span className="size-2 rounded-full bg-aviso" />
@@ -116,7 +118,7 @@ export function ListaRecetas() {
               <span className="text-[13px] text-tinta-suave">
                 {receta.rendimiento.tipo === 'peso'
                   ? `${calc.porciones} porciones · ${receta.rendimiento.porcionGramos} g`
-                  : `${calc.porciones} unidades`}
+                  : receta.rendimiento.tipo === 'volumen' ? `${calc.porciones} porciones · ${receta.rendimiento.porcionMl} ml` : `${calc.porciones} unidades`}
               </span>
               <InsigniaEstado estado={receta.estado} />
             </div>
@@ -137,13 +139,14 @@ export function ListaRecetas() {
           </a>
         ))}
 
-        <button className="mt-1 flex h-[52px] items-center justify-center gap-2 rounded-2xl border-[1.5px] border-frutilla font-semibold text-frutilla">
+        <button onClick={() => setCreando(true)} className="mt-1 flex h-[52px] items-center justify-center gap-2 rounded-2xl border-[1.5px] border-frutilla font-semibold text-frutilla">
           <IconoMas tam={18} />
           Nueva receta
         </button>
       </main>
 
       <BarraInferior activa="recetas" />
+      {creando && <FormReceta alCerrar={() => setCreando(false)} />}
     </div>
   )
 }

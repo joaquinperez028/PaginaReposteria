@@ -4,6 +4,7 @@ import type { ItemCatalogo } from '../lib/tipos'
 import { HojaInferior, Miniatura } from './comunes'
 import { FormCantidad } from './FormCantidad'
 import { IconoBuscar } from './Iconos'
+import { coincideProducto } from '../lib/catalogo'
 
 export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCerrar: () => void }) {
   const { catalogo, despachar } = useDatos()
@@ -11,8 +12,7 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
   const [elegido, setElegido] = useState<ItemCatalogo>()
 
   const resultados = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    return catalogo.filter((i) => !t || i.nombre.toLowerCase().includes(t) || i.marca?.toLowerCase().includes(t)).slice(0, 12)
+    return catalogo.filter((i) => coincideProducto(i, q)).slice(0, 12)
   }, [catalogo, q])
 
   return (
@@ -26,9 +26,8 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
               Volver
             </button>
           }
-          alConfirmar={(cantidad, unidad) => {
-            despachar({ tipo: 'agregarLinea', recetaId, linea: { id: nuevoId(), itemId: elegido.id, cantidad, unidad } })
-            alCerrar()
+          alConfirmar={async (cantidad, unidad) => {
+            if (await despachar({ tipo: 'agregarLinea', recetaId, linea: { id: nuevoId(), itemId: elegido.id, cantidad, unidad } })) alCerrar()
           }}
         />
       ) : (
@@ -41,7 +40,7 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Ej: harina, bandeja…"
+              placeholder="Nombre, marca o código"
               className="flex-1 bg-transparent text-base text-cacao outline-none placeholder:text-tinta-suave"
             />
           </label>
@@ -63,8 +62,9 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
                 </button>
               </li>
             ))}
-            {resultados.length === 0 && <li className="py-4 text-center text-tinta-suave">No está en el catálogo. Probá escaneando.</li>}
+            {resultados.length === 0 && <li className="py-4 text-center text-tinta-suave">No está en el catálogo.</li>}
           </ul>
+          <a className="text-frutilla underline" href={`#/escanear?receta=${encodeURIComponent(recetaId)}&manual=1`}>Cargar producto sin código</a>
         </>
       )}
     </HojaInferior>

@@ -6,14 +6,14 @@ import { IconoBuscar } from '../components/Iconos'
 import { pesos } from '../lib/formato'
 import { diasDesde, precioParaCosteo, presentacionDe } from '../lib/receta'
 import { textoPresentacion } from '../lib/presentacion'
+import { coincideProducto } from '../lib/catalogo'
 
 export function ListaIngredientes() {
   const { catalogo, config } = useDatos()
   const [q, setQ] = useState('')
   const filas = useMemo(() => {
-    const t = q.trim().toLowerCase()
     return catalogo
-      .filter((i) => !t || i.nombre.toLowerCase().includes(t))
+      .filter((i) => coincideProducto(i, q))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   }, [catalogo, q])
 
@@ -28,10 +28,11 @@ export function ListaIngredientes() {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Buscar en el catálogo"
+            placeholder="Nombre, marca o código"
             className="flex-1 bg-transparent text-base text-cacao outline-none placeholder:text-tinta-suave"
           />
         </label>
+        <a className="flex min-h-11 items-center justify-center rounded-xl border border-borde-fuerte bg-tarjeta font-semibold no-underline" href="#/escanear?manual=1">Cargar producto sin código</a>
       </header>
       <ul className="m-0 flex list-none flex-col gap-2 px-4 pt-1">
         {filas.map((item) => {

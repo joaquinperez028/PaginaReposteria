@@ -35,7 +35,7 @@ export function CamposCompra({
   unidadesPermitidas,
   onCambio,
 }: {
-  inicial?: { presentacion?: Presentacion; precio?: number; puntoId?: string; puntoNombre?: string }
+  inicial?: { presentacion?: Presentacion; precio?: number; puntoId?: string; puntoNombre?: string; fecha?: string }
   precioObligatorio?: boolean
   unidadesPermitidas?: Unidad[]
   onCambio: (datos: DatosCompra | null) => void
@@ -43,20 +43,23 @@ export function CamposCompra({
   const { puntos } = useDatos()
   const [cantidad, setCantidad] = useState(inicial?.presentacion ? String(inicial.presentacion.cantidad) : '')
   const [unidad, setUnidad] = useState<Unidad>(inicial?.presentacion?.unidad ?? unidadesPermitidas?.[0] ?? 'g')
-  const [precio, setPrecio] = useState(inicial?.precio ? String(inicial.precio) : '')
-  const [puntoId, setPuntoId] = useState(inicial?.puntoId ?? (inicial?.puntoNombre ? '__nuevo' : puntos[0]?.id ?? '__nuevo'))
+  const [precio, setPrecio] = useState(inicial?.precio === undefined ? '' : String(inicial.precio))
+  const [puntoId, setPuntoId] = useState(inicial?.puntoId ?? (inicial?.puntoNombre ? '__nuevo' : ''))
   const [puntoNombre, setPuntoNombre] = useState(inicial?.puntoNombre ?? '')
+  const [fecha, setFecha] = useState(inicial?.fecha?.slice(0, 10) ?? new Date().toLocaleDateString('sv-SE'))
 
-  const cantidadOk = numero(cantidad) > 0
-  const precioOk = numero(precio) > 0
+  const positivo = (texto: string) => Number.isFinite(numero(texto)) && numero(texto) > 0
+  const importeValido = (texto: string) => Boolean(texto.trim()) && Number.isFinite(numero(texto)) && numero(texto) >= 0
+  const cantidadOk = positivo(cantidad)
+  const precioOk = importeValido(precio)
   const presentacion: Presentacion | undefined = cantidadOk ? { cantidad: numero(cantidad), unidad } : undefined
   const porBase = presentacion && precioOk ? precioPorUnidadBase(numero(precio), presentacion) : undefined
 
   // Calcula el resultado y avisa al formulario padre en cada cambio.
-  function emitir(c = cantidad, u = unidad, p = precio, pid = puntoId, pn = puntoNombre) {
-    const pres = numero(c) > 0 ? { cantidad: numero(c), unidad: u } : undefined
-    const conPrecio = numero(p) > 0
-    if (!pres || (precioObligatorio && !conPrecio) || (conPrecio && pid === '__nuevo' && !pn.trim())) {
+  function emitir(c = cantidad, u = unidad, p = precio, pid = puntoId, pn = puntoNombre, dia = fecha) {
+    const pres = positivo(c) ? { cantidad: numero(c), unidad: u } : undefined
+    const conPrecio = importeValido(p)
+    if (!pres || ((precioObligatorio || p.trim()) && !conPrecio) || (conPrecio && (!dia || (pid === '__nuevo' && !pn.trim())))) {
       onCambio(null)
       return
     }
@@ -68,7 +71,7 @@ export function CamposCompra({
     onCambio({
       presentacion: pres,
       puntoNuevo,
-      precio: { puntoId: puntoNuevo?.id ?? pid, precio: numero(p), presentacion: pres, fecha: new Date().toISOString(), fuente: 'manual' },
+      precio: { puntoId: puntoNuevo?.id ?? (pid || undefined), precio: numero(p), presentacion: pres, fecha: `${dia}T00:00:00`, fuente: 'manual' },
     })
   }
 
@@ -119,7 +122,7 @@ export function CamposCompra({
 
       <div className="flex gap-2">
         <label className="flex w-36 shrink-0 flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
-          Precio pagado
+          Precio pagado (UYU)
           <span className={`flex items-center gap-1 ${campo}`}>
             <span className="numeros text-lg text-tinta-suave">$</span>
             <input
@@ -135,7 +138,7 @@ export function CamposCompra({
           </span>
         </label>
         <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
-          Dónde
+          Comercio (opcional)
           <select
             value={puntoId}
             onChange={(e) => {
@@ -144,6 +147,7 @@ export function CamposCompra({
             }}
             className={`text-base ${campo}`}
           >
+            <option value="">Sin comercio</option>
             {puntos.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.nombre}
@@ -153,6 +157,14 @@ export function CamposCompra({
           </select>
         </label>
       </div>
+
+      <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
+        Fecha de compra
+        <input type="date" className={campo} value={fecha} onChange={(e) => {
+          setFecha(e.target.value)
+          emitir(cantidad, unidad, precio, puntoId, puntoNombre, e.target.value)
+        }} />
+      </label>
 
       {puntoId === '__nuevo' && (
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
