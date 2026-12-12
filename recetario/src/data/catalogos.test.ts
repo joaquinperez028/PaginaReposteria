@@ -1,0 +1,115 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { abrirBase, version, type Base } from './base'
+import { altaOpcionIngrediente, altaPuntoVenta, leerCatalogos } from './catalogos'
+import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
+
+const usuario = 'local'
+let base: Base
+
+beforeEach(async () => { base = await abrirBase(`prueba-${crypto.randomUUID()}`, false) })
+afterEach(async () => { await base.db.remove() })
+
+function insertar(id: string, contenido: object) {
+  return base.registros.insert({ id, contenido: JSON.stringify(contenido), creado_por: usuario, ...version(usuario) })
+}
+
+function ingrediente(id: string, cambios: Partial<ItemCatalogo> = {}): ItemCatalogo {
+  return {
+    id, nombre: id, tipo: 'ingrediente', marca: ' Cañuelas ', categoria: 'Harinas',
+    presentacion: { cantidad: 1, unidad: 'kg' }, merma: 0.1, usos: [], tono: '#fff',
+    fotoId: 'foto-1', precios: [{ precio: 12, puntoId: 'historico', fecha: '2026-12-12' }],
+    puntoPreferidoId: 'historico', ...cambios,
+  }
+}
+
+it('proyecta fichas históricas sin reescribirlas y usa IDs estables para variantes inequívocas', async () => {
+  const historico = ingrediente('a')
+  const doc = await insertar('catalogo:a', historico)
+  await insertar('catalogo:b', ingrediente('b', { marca: 'CAÑUELAS', categoria: ' harinas ' }))
+  await insertar('catalogo:c', ingrediente('c', { marca: 'Canuelas', categoria: ' Sin  categoría ' }))
+  await insertar('catalogo:d', ingrediente('d', { marca: undefined, categoria: '' }))
+  await insertar('catalogo:e', ingrediente('e', { tipo: 'insumo', marca: 'Solo insumo', categoria: 'Envases' }))
+  await insertar('receta:r', { categoria: 'Dulce' })
+  const primera = await leerCatalogos(base)
+  expect(primera.marcas.map(({ nombre }) => nombre)).toEqual(expect.arrayContaining(['Cañuelas', 'Canuelas']))
+  expect(primera.marcas).toHaveLength(2)
+  expect(primera.categorias.map(({ nombre }) => nombre)).toEqual(['Harinas'])
+  const [a, b, c, d, e] = primera.fichas
+  expect(a).toMatchObject(historico)
+  expect(a.marcaId).toBe(b.marcaId)
+  expect(a.categoriaId).toBe(b.categoriaId)
+  expect(a.marcaId).not.toBe(c.marcaId)
+  expect(c.categoriaId).toBeUndefined()
+  expect(d.marcaId).toBeUndefined()
+  expect(e.categoriaId).toBeUndefined()
+
+  const precioNuevo = { ...historico.precios[0], precio: 44 }
+  await doc.incrementalPatch({ contenido: JSON.stringify({ ...historico, precios: [precioNuevo] }), ...version(usuario, doc.editado) })
+  const segunda = await leerCatalogos(base)
+  expect(segunda.marcas).toEqual(primera.marcas)
+  expect(segunda.categorias).toEqual(primera.categorias)
+  expect(segunda.fichas[0]).toMatchObject({ marcaId: a.marcaId, precios: [precioNuevo] })
+  expect(await leerCatalogos(base)).toEqual(segunda)
+  expect(JSON.parse((await base.registros.findOne('catalogo:a').exec())!.contenido)).toEqual({ ...historico, precios: [precioNuevo] })
+})
+
+it('da de alta opciones independientes y conserva la precedencia de su ID al renombrar o desactivar', async () => {
+  await insertar('catalogo:a', ingrediente('a'))
+  const anterior = await leerCatalogos(base)
+  const [primera, segunda] = await Promise.all([
+    altaOpcionIngrediente(base, usuario, 'marca', 'CAÑUELAS'),
+    altaOpcionIngrediente(base, usuario, 'marca', 'Cañuelas'),
+  ])
+  expect(primera).toEqual(segunda)
+  expect(primera.id).toBe(anterior.marcas[0].id)
+  const categoria = await altaOpcionIngrediente(base, usuario, 'categoria', 'Semillas')
+  await expect(altaOpcionIngrediente(base, usuario, 'categoria', ' sin  categoría ')).rejects.toThrow()
+  const doc = await base.registros.findOne('marca:' + primera.id).exec()
+  await doc!.incrementalPatch({ contenido: JSON.stringify({ ...primera, nombre: 'Molino Nuevo' }) })
+  const renombrado = await leerCatalogos(base)
+  expect(renombrado.marcas).toEqual([{ ...primera, nombre: 'Molino Nuevo' }])
+  expect(renombrado.fichas[0]).toMatchObject({ marca: ' Cañuelas ', marcaId: primera.id })
+  expect(renombrado.categorias).toContainEqual(categoria)
+  await doc!.incrementalPatch({ contenido: JSON.stringify({ ...primera, nombre: 'Molino Nuevo', activa: false }) })
+  const inactivo = await leerCatalogos(base)
+  expect(inactivo.marcas).toEqual([])
+  expect(inactivo.fichas[0]).toMatchObject({ marca: ' Cañuelas ', marcaId: primera.id })
+  expect(inactivo.opcionesPorId.get(primera.id)?.nombre).toBe('Molino Nuevo')
+  expect(await altaOpcionIngrediente(base, usuario, 'marca', 'Molino Nuevo')).toEqual(inactivo.opcionesPorId.get(primera.id))
+  expect(await altaOpcionIngrediente(base, usuario, 'marca', 'Cañuelas')).toEqual(inactivo.opcionesPorId.get(primera.id))
+  expect((await leerCatalogos(base)).marcas).toEqual([])
+})
+
+it('admite lugares históricos y exige distinción de sucursales para altas homónimas', async () => {
+  const anterior: PuntoVenta = { id: 'historico', nombre: 'La Feria', notas: 'Histórico' }
+  const incompleto: PuntoVenta = { id: 'incompleto', nombre: 'La Feria' }
+  await insertar('punto:historico', anterior)
+  await insertar('punto:incompleto', incompleto)
+  await insertar('catalogo:a', ingrediente('a'))
+  const sucursal = {
+    id: 'sucursal', nombre: ' la  FERIA ', localidad: 'Centro',
+    mapsUrl: 'https://www.google.com/maps/place/Centro',
+  }
+  await expect(altaPuntoVenta(base, usuario, { ...sucursal, localidad: undefined })).rejects.toThrow()
+  await expect(altaPuntoVenta(base, usuario, { ...sucursal, mapsUrl: 'https://google.com.example/maps' })).rejects.toThrow()
+  const [primera, duplicada] = await Promise.allSettled([
+    altaPuntoVenta(base, usuario, sucursal),
+    altaPuntoVenta(base, usuario, { ...sucursal, id: 'duplicada' }),
+  ])
+  expect(duplicada.status).toBe('rejected')
+  if (primera.status === 'rejected') throw primera.reason
+  const creado = primera.value
+  expect(await altaPuntoVenta(base, usuario, sucursal)).toEqual(creado)
+  await expect(altaPuntoVenta(base, usuario, { ...sucursal, id: 'otra', localidad: 'Pocitos' })).rejects.toThrow()
+  await expect(altaPuntoVenta(base, usuario, {
+    ...sucursal, id: 'otra', mapsUrl: 'https://maps.app.goo.gl/otra',
+  })).rejects.toThrow()
+  const otra = await altaPuntoVenta(base, usuario, {
+    id: 'otra', nombre: 'La Feria', notas: 'Frente a la plaza', mapsUrl: 'https://maps.app.goo.gl/otra',
+  })
+  const lectura = await leerCatalogos(base)
+  expect(lectura.puntos).toHaveLength(4)
+  expect(lectura.puntos).toEqual(expect.arrayContaining([anterior, incompleto, creado, otra]))
+  expect(lectura.fichas[0].precios[0].puntoId).toBe(anterior.id)
+})

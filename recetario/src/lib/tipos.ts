@@ -5,6 +5,7 @@ export type Estado = 'idea' | 'probada' | 'lista'
 export interface PuntoVenta {
   id: string
   nombre: string
+  localidad?: string
   mapsUrl?: string
   notas?: string
 }
@@ -32,10 +33,12 @@ export interface ItemCatalogo {
   tipo: 'ingrediente' | 'insumo'
   nombre: string
   marca?: string
+  marcaId?: string
   variante?: string
   codigo?: string
   codigoInterno?: string
   categoria: string
+  categoriaId?: string
   contenidoNeto?: Presentacion
   /** El neto se informó sin establecer qué presentación o precios le corresponden. */
   contenidoNetoSinAsociar?: true

@@ -83,6 +83,14 @@ Contiene **ingredientes** e **insumos** (consumibles y envases: bandejas, film, 
 - Relación con el catálogo: **precio pagado por la presentación en ese punto de venta + fecha** (cada punto puede vender otro tamaño: 1 kg en la feria, 500 g en el súper). La app lo convierte a precio por kg, litro o unidad para costear y comparar. (P24)
 - El ingrediente muestra dónde está más barato y si un precio está desactualizado.
 
+### Contrato aditivo de catálogos
+
+- `leerCatalogos(base)` y `proyectarCatalogos(registros)` exponen marcas y categorías activas para selectores y filtros de ingredientes, las fichas con sus referencias resueltas, y los lugares históricos completos. La proyección inicial equivale a un backfill de lectura. Se recalcula desde los registros locales y no los escribe.
+- `altaOpcionIngrediente` permite crear opciones independientes de las fichas en los registros `marca:<id>` y `categoria:<id>`. El ID es el SHA-256 hexadecimal de `tipo:clave`. La clave aplica NFC, colapsa espacios y compara sin distinguir mayúsculas. Conserva tildes, signos y demás diferencias de escritura. Una marca vacía y la categoría vacía o «Sin categoría» representan ausencia.
+- Las fichas conservan `marca` y `categoria` como texto histórico, con `marcaId` y `categoriaId` opcionales. Para mostrar el nombre vigente se consulta `opcionesPorId` por la referencia y se usa el texto de la ficha como respaldo. El ID explícito prevalece incluso si la entidad todavía no llegó al dispositivo. Cuando se materializa una opción derivada se usa su mismo ID. Un futuro cambio de nombre o de `activa` modifica la entidad bajo ese ID, de modo que el texto histórico no vuelva a generar otra opción. Las opciones inactivas siguen disponibles para resolver referencias, pero no aparecen en las listas activas.
+- `altaPuntoVenta` guarda `localidad` y admite `notas` como observación. Si hay lugares del mismo nombre, cada alta aporta una localidad u observación que la distingue de cada homónimo y un enlace HTTPS de Google Maps distinto. La comparación usa los enlaces disponibles, sin resolver redirecciones. Los registros incompletos se leen tal como existen y conservan sus IDs y referencias de compra.
+- La validación de nuevas sucursales se serializa entre consumidores de esa API en pestañas del mismo origen y base. Dispositivos offline distintos pueden crear sucursales pendientes de replicación simultáneamente. La lectura conserva ambos registros si esto ocurre. La pantalla actual de compra sigue su ruta histórica hasta que adopte la API.
+
 ### Equipos (P9)
 - Nombre (ej. "Horno a gas", "Freidora de aire"), tipo de energía, **costo por hora**.
 - La app ayuda a calcular el costo por hora a partir de la potencia y la tarifa.
