@@ -31,13 +31,18 @@ export function corregirEnvase(
 ): ItemCatalogo {
   if (!contenidoNeto) return item
   if (item.presentacionProvisional && !item.precios.length && !tieneLineas) {
-    return { ...item, contenidoNeto, presentacion: contenidoNeto, presentacionProvisional: undefined }
+    return {
+      ...item, contenidoNeto, presentacion: contenidoNeto,
+      presentacionProvisional: undefined, contenidoNetoSinAsociar: undefined,
+    }
   }
   const anterior = item.contenidoNeto
   if (baseDe((anterior ?? item.presentacion).unidad) !== baseDe(contenidoNeto.unidad)) {
     throw new Error_Envase('Usá unidades compatibles con la presentación anterior.')
   }
-  if (!anterior) return { ...item, contenidoNeto }
+  if (!anterior || item.contenidoNetoSinAsociar) {
+    return { ...item, contenidoNeto, contenidoNetoSinAsociar: true }
+  }
   if (anterior.cantidad === contenidoNeto.cantidad && anterior.unidad === contenidoNeto.unidad) return item
   return {
     ...item,

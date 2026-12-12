@@ -98,7 +98,8 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
     case 'editarItem': {
       const {
         foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId,
-        presentacion: _presentacion, presentacionProvisional, contenidoNeto, ...campos
+        presentacion: _presentacion, presentacionProvisional, contenidoNeto, contenidoNetoSinAsociar: _sinAsociar,
+        ...campos
       } = accion.item
       const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
       const tieneLineas = Boolean(accion.editarEnvase && presentacionProvisional && contenidoNeto) &&

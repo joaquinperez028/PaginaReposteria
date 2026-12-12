@@ -54,6 +54,17 @@ describe('corregirEnvase', () => {
     expect(corregido.precios).toEqual(anterior.precios)
   })
 
+  it('conserva la falta de asociación tras informar el mismo tamaño, reabrir y corregir el neto', () => {
+    const anterior = { ...item, contenidoNeto: undefined }
+    const informado = corregirEnvase(anterior, medioKilo)
+    const reabierto: ItemCatalogo = JSON.parse(JSON.stringify(informado))
+    const corregido = corregirEnvase(reabierto, ochocientosGramos)
+    expect(corregido.contenidoNeto).toEqual(ochocientosGramos)
+    expect(corregido.presentacion).toEqual(anterior.presentacion)
+    expect(corregido.precios).toEqual(anterior.precios)
+    expect(corregido.precios.map((precio) => precioBase(corregido, precio))).toEqual([200, 200, 180])
+  })
+
   it('conserva el neto al dejarlo vacío y usa ese neto anterior en la siguiente corrección', () => {
     const diferente = { ...item, presentacion: { cantidad: 1, unidad: 'kg' } as const }
     const guardadoVacio = corregirEnvase(diferente, undefined)
