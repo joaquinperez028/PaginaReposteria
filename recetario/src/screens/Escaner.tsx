@@ -33,7 +33,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
   const volver = receta ? `#/receta/${receta.id}` : manual ? '#/ingredientes' : '#/'
 
   const consultaRef = useRef<AbortController | null>(null)
-  const leyendoFoto = useRef(false)
+  const lecturaFoto = useRef<AbortController | null>(null)
   const hojaActiva = useRef(Boolean(manual))
   const [avisoFoto, setAvisoFoto] = useState('')
   const cambiarHoja = useCallback((siguiente: Hoja | null) => {
@@ -43,13 +43,15 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
   function cerrarHoja() {
     consultaRef.current?.abort()
     consultaRef.current = null
+    lecturaFoto.current?.abort()
+    lecturaFoto.current = null
     if (manual) window.location.hash = volver
     else cambiarHoja(null)
   }
 
   const manejarCodigo = useCallback(async (entrada: string, desdeFormulario = false) => {
     const codigo = codigoNormalizado(entrada)
-    if (!codigo || consultaRef.current || (!desdeFormulario && (hojaActiva.current || leyendoFoto.current))) return
+    if (!codigo || consultaRef.current || (!desdeFormulario && (hojaActiva.current || lecturaFoto.current))) return
     const propio = catalogo.find((i) => claveCodigo(i.codigo) === claveCodigo(codigo))
     if (propio) {
       avisarDeteccion()
@@ -90,6 +92,8 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
       activo = false
       consultaRef.current?.abort()
       consultaRef.current = null
+      lecturaFoto.current?.abort()
+      lecturaFoto.current = null
     }
   }, []) // solo al abrir
 
@@ -128,7 +132,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
             </>
           )}
           {estado === 'sin-lector' && (
-            <span>La cámara funciona, pero no se pudo cargar el lector. Volvé a abrir el escáner o escribí el código.</span>
+            <span>El lector de cámara no está disponible. Volvé a abrir el escáner, escribí el código o usá una foto.</span>
           )}
           {estado === 'no-soportado' && <span>Este navegador no permite usar la cámara. Escribí el código o usá una foto.</span>}
         </div>
@@ -226,12 +230,14 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
             const archivo = e.target.files?.[0]
             e.target.value = ''
             if (!archivo) return
-            if (leyendoFoto.current || hojaActiva.current) return
-            leyendoFoto.current = true
+            if (lecturaFoto.current || hojaActiva.current) return
+            const control = new AbortController()
+            lecturaFoto.current = control
             setAvisoFoto('')
             cambiarHoja({ tipo: 'foto' })
-            const codigo = await leerDeImagen(archivo).catch(() => undefined)
-            leyendoFoto.current = false
+            const codigo = await leerDeImagen(archivo, control.signal).catch(() => undefined)
+            if (lecturaFoto.current !== control) return
+            lecturaFoto.current = null
             if (codigo) void manejarCodigo(codigo, true)
             else {
               cambiarHoja(null)
@@ -252,8 +258,10 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
           <div className="h-[5px] w-10 self-center rounded-full bg-borde-fuerte" />
           {hoja.tipo === 'manual' ? (
             <CodigoManual alCancelar={cerrarHoja} alConfirmar={(c) => void manejarCodigo(c, true)} />
-          ) : hoja.tipo === 'foto' ? (
+          ) : hoja.tipo === 'foto' ? (<>
             <p role="status">Leyendo la foto…</p>
+            <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Cancelar</button>
+          </>
           ) : 'codigo' in hoja && (
             <>
               <div className="flex items-center justify-between">

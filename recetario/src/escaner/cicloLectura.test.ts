@@ -87,3 +87,17 @@ test('si el respaldo también se bloquea, informa el fallo y deja de pedir cuadr
   expect(alDetectar).not.toHaveBeenCalled()
   detener()
 })
+
+test('limita los rechazos consecutivos, con un intento de respaldo antes del fallo terminal', async () => {
+  vi.useFakeTimers()
+  const detector: Detector = { detect: vi.fn().mockRejectedValue(new Error('Fallo del detector')) }
+  const respaldo: Detector = { detect: vi.fn().mockRejectedValue(new Error('Fallo del respaldo')) }
+  const alFallar = vi.fn()
+  const detener = iniciarCicloLectura(video, detector, async () => respaldo, () => false, vi.fn(), alFallar)
+
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(detector.detect).toHaveBeenCalledTimes(3)
+  expect(respaldo.detect).toHaveBeenCalledTimes(3)
+  expect(alFallar).toHaveBeenCalledTimes(1)
+  detener()
+})

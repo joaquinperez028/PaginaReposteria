@@ -13,6 +13,7 @@
 // `?diagnostico=1` devuelve el estado de cada fuente, para saber cuáles responden.
 import type { Presentacion } from '../lib/costeo'
 import { parsearPresentacion } from '../lib/presentacion.js'
+import { claveCodigo } from '../lib/codigo.js'
 import type { EtiquetaProducto } from '../lib/tipos'
 
 export interface ResultadoProducto {
@@ -179,22 +180,26 @@ function fuenteVtex(t: (typeof TIENDAS_VTEX)[number]): Fuente {
     buscar: async (codigo) => {
       const r = await obtenerJson<ProductoVtex[]>(`${t.dominio}/api/catalog_system/pub/products/search?fq=alternateIds_Ean:${codigo}`)
       if (!r.ok) return r
-      const producto = Array.isArray(r.datos) ? r.datos[0] : undefined
-      if (!producto?.productName) return null
-      const item = producto.items?.find((i) => i.ean === codigo) ?? producto.items?.[0]
-      const precio = item?.sellers?.[0]?.commertialOffer?.Price
-      return {
-        fuente: t.id,
-        fuenteNombre: t.nombre,
-        pais: t.pais,
-        nombre: producto.productName,
-        marca: producto.brand || undefined,
-        presentacion: parsearPresentacion(producto.productName),
-        // Solo los precios uruguayos sirven como precio de compra; los de otros países quedan como dato.
-        precio: precio && precio > 0 ? precio : undefined,
-        moneda: t.moneda,
-        imagen: item?.images?.[0]?.imageUrl,
+      const clave = claveCodigo(codigo)
+      for (const producto of Array.isArray(r.datos) ? r.datos : []) {
+        if (!producto?.productName) continue
+        const item = producto.items?.find((sku) => typeof sku?.ean === 'string' && claveCodigo(sku.ean) === clave)
+        if (!item) continue
+        const precio = item.sellers?.[0]?.commertialOffer?.Price
+        return {
+          fuente: t.id,
+          fuenteNombre: t.nombre,
+          pais: t.pais,
+          nombre: producto.productName,
+          marca: producto.brand || undefined,
+          presentacion: parsearPresentacion(producto.productName),
+          // Solo los precios uruguayos sirven como precio de compra; los de otros países quedan como dato.
+          precio: precio && precio > 0 ? precio : undefined,
+          moneda: t.moneda,
+          imagen: item.images?.[0]?.imageUrl,
+        }
       }
+      return null
     },
   }
 }

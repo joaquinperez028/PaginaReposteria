@@ -40,3 +40,28 @@ test('conserva la respuesta heredada y distingue 404 de 503 para la app', async 
   expect((await consulta()).fuentes[0].estado).toBe('error')
 })
 
+test.each([false, true])('VTEX exige el mismo GTIN del SKU (coincide: %s)', async (coincide) => {
+  const gtin = '0000000000017'
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.startsWith('https://www.eldorado.com.uy/')) {
+      return Response.json([
+        { productName: 'Producto discordante', items: [{ ean: '0000000000024' }, {}] },
+        { productName: 'Producto correcto', items: [{ ean: '0000000000024' }, ...(coincide ? [{
+          ean: '000000000017', sellers: [{ commertialOffer: { Price: 42 } }],
+        }] : [])] },
+      ])
+    }
+    if (url.startsWith('https://api.upcitemdb.com/')) return Response.json({ items: [{ title: 'Otra fuente' }] })
+    return new Response(null, { status: 404 })
+  })
+  const res = await GET(new Request(`https://recetario.test/api/producto?codigo=${gtin}&diagnostico=1`))
+  const { resultados, fuentes } = await res.json()
+  expect(resultados).toEqual([
+    ...(coincide ? [expect.objectContaining({ fuente: 'eldorado', nombre: 'Producto correcto', precio: 42 })] : []),
+    expect.objectContaining({ fuente: 'upcitemdb', nombre: 'Otra fuente' }),
+  ])
+  expect(fuentes).toContainEqual(expect.objectContaining({
+    fuente: 'eldorado', estado: coincide ? 'encontrado' : 'no-esta',
+  }))
+})
+

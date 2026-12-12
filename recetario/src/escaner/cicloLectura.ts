@@ -42,6 +42,7 @@ export function iniciarCicloLectura(
   let temporizador: ReturnType<typeof setTimeout> | undefined
   let ultimo = ''
   let sinCodigoDesde: number | undefined
+  let rechazos = 0
 
   async function ciclo() {
     if (detenido) return
@@ -49,10 +50,14 @@ export function iniciarCicloLectura(
       let codigo: Awaited<ReturnType<typeof detectarCodigo>>
       try {
         codigo = await detectarCodigo(detector, video)
+        rechazos = 0
       } catch {
-        // Un fallo de cuadro no implica que el detector haya quedado bloqueado.
-        if (!detenido) temporizador = setTimeout(ciclo, 120)
-        return
+        rechazos++
+        if (rechazos < 3) {
+          if (!detenido) temporizador = setTimeout(ciclo, 120)
+          return
+        }
+        codigo = cuadroAgotado
       }
       if (detenido) return
       if (codigo === cuadroAgotado) {
@@ -60,6 +65,7 @@ export function iniciarCicloLectura(
           const respaldo = await obtenerRespaldo()
           if (respaldo === detector) throw new Error('El lector no respondió')
           detector = respaldo
+          rechazos = 0
         } catch {
           if (!detenido) alFallar()
           return
