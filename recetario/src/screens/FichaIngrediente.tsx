@@ -8,13 +8,13 @@ import { IconoAtras, IconoEditar } from '../components/Iconos'
 import { costoAprovechable, unidadesCompatibles } from '../lib/costeo'
 import { costo, haceDias, numero, pesos, porcentaje } from '../lib/formato'
 import { diasDesde, masBarato, precioBase, precioParaCosteo, presentacionDe, unidadBase, usosDeItem } from '../lib/receta'
-import type { PrecioEnPunto } from '../lib/tipos'
+import type { ItemCatalogo, PrecioEnPunto } from '../lib/tipos'
 
 export function FichaIngrediente({ id }: { id?: string }) {
   const { catalogo, recetas, equipos, puntos, config, despachar } = useDatos()
   const item = catalogo.find((i) => i.id === id)
   const [hoja, setHoja] = useState<null | { precio?: PrecioEnPunto }>(null)
-  const [editando, setEditando] = useState(false)
+  const [editando, setEditando] = useState<ItemCatalogo>()
   const [compra, setCompra] = useState<DatosCompra | null>(null)
 
   if (!item) {
@@ -47,7 +47,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
           >
             <IconoAtras tam={20} />
           </button>
-          <button aria-label="Editar producto" onClick={() => setEditando(true)} className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
+          <button aria-label="Editar producto" onClick={() => setEditando(item)} className="flex size-11 items-center justify-center rounded-[14px] bg-tarjeta text-cacao">
             <IconoEditar tam={20} />
           </button>
         </div>
@@ -181,10 +181,13 @@ export function FichaIngrediente({ id }: { id?: string }) {
         )}
       </Seccion>
       <Seccion titulo="Información de etiqueta"><Etiqueta etiqueta={item.etiqueta} /></Seccion>
-      {editando && <HojaInferior titulo="Editar producto" alCerrar={() => setEditando(false)}>
-        <FormProducto inicial={item} textoBoton="Guardar cambios" alCancelar={() => setEditando(false)}
+      {editando && <HojaInferior titulo="Editar producto" alCerrar={() => setEditando(undefined)}>
+        <FormProducto inicial={editando} textoBoton="Guardar cambios" alCancelar={() => setEditando(undefined)}
           alGuardar={async (actualizado, _punto, foto) => {
-            if (await despachar({ tipo: 'editarItem', item: actualizado, foto })) setEditando(false)
+            const anterior = editando.contenidoNeto
+            const nuevo = actualizado.contenidoNeto
+            const editarEnvase = anterior?.cantidad !== nuevo?.cantidad || anterior?.unidad !== nuevo?.unidad
+            if (await despachar({ tipo: 'editarItem', item: actualizado, editarEnvase, foto })) setEditando(undefined)
           }} />
       </HojaInferior>}
       {hoja && (

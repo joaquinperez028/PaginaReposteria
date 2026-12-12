@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { MetodoPrecio } from '../lib/costeo'
 import type { Configuracion, Equipo, ItemCatalogo, LineaReceta, PrecioEnPunto, PuntoVenta, Receta } from '../lib/tipos'
 import { claveCodigo } from '../lib/codigo'
+import { corregirEnvase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
 
@@ -11,7 +12,7 @@ type Accion =
   | { tipo: 'agregarLinea'; recetaId: string; linea: LineaReceta }
   | { tipo: 'agregarItem'; item: ItemCatalogo; punto?: PuntoVenta; uso?: { recetaId: string; linea: LineaReceta } }
   | { tipo: 'actualizarPrecio'; itemId: string; precio: PrecioEnPunto; punto?: PuntoVenta; usarEnCosteo?: boolean }
-  | { tipo: 'editarItem'; item: ItemCatalogo; foto?: string | null }
+  | { tipo: 'editarItem'; item: ItemCatalogo; editarEnvase: boolean; foto?: string | null }
   | { tipo: 'guardarReceta'; receta: Receta; cantidades: Record<string, number>; foto?: string | null }
 
 export const USUARIO_LOCAL = 'local'
@@ -95,10 +96,13 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
       break
     }
     case 'editarItem': {
-      const { foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId, ...campos } = accion.item
+      const {
+        foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId,
+        presentacion: _presentacion, contenidoNeto, ...campos
+      } = accion.item
       const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
       await cambiar<ItemCatalogo>(`catalogo:${campos.id}`, (actual) => ({
-        ...actual, ...campos,
+        ...(accion.editarEnvase ? corregirEnvase(actual, contenidoNeto) : actual), ...campos,
         ...(accion.foto !== undefined ? { fotoId, foto: undefined } : {}),
       }))
       break

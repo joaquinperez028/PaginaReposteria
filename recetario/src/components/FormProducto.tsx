@@ -66,6 +66,11 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
       const compraReal = registrarCompra ? compra : null
       const presentacion = inicial?.presentacion ?? compraReal?.presentacion ?? contenidoNeto ??
         { cantidad: 1, unidad: leer('unidadUso') as Unidad }
+      const envaseAnterior = inicial?.contenidoNeto ?? inicial?.presentacion
+      if (contenidoNeto && envaseAnterior && baseDe(contenidoNeto.unidad) !== baseDe(envaseAnterior.unidad)) {
+        setError('Usá unidades compatibles con el envase anterior.')
+        return
+      }
       if (contenidoNeto && compraReal && baseDe(contenidoNeto.unidad) !== baseDe(presentacion.unidad)) {
         setError('Usá unidades compatibles para el envase y la compra.')
         return
@@ -117,7 +122,7 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
         <legend className="mb-1 text-sm">Contenido neto del envase (opcional)</legend>
         <div className="grid grid-cols-[1fr_6rem] gap-2">
           <input className={campoFicha} aria-label="Cantidad neta" name="neto" inputMode="decimal" defaultValue={netoInicial?.cantidad} placeholder="Dato no disponible" />
-          <select className={campoFicha} aria-label="Unidad del contenido neto" name="unidadNeta" defaultValue={netoInicial?.unidad ?? 'g'}>
+          <select className={campoFicha} aria-label="Unidad del contenido neto" name="unidadNeta" defaultValue={netoInicial?.unidad ?? inicial?.presentacion.unidad ?? 'g'}>
             {['g', 'kg', 'ml', 'l', 'u'].map((u) => <option key={u}>{u}</option>)}
           </select>
         </div>
