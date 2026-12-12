@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { nuevoId } from '../data/almacen'
-import { baseDe, type Unidad } from '../lib/costeo'
+import { baseDe, unidadesCompatibles, type Unidad } from '../lib/costeo'
 import { prepararFoto } from '../data/fotos'
 import { claveCodigo } from '../lib/codigo'
 import type { EtiquetaProducto, ItemCatalogo, PuntoVenta } from '../lib/tipos'
@@ -34,6 +34,7 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
 }) {
   const netoInicial = inicial?.contenidoNeto ?? resultado?.presentacion
   const ayudaNetoId = useId()
+  const unidadesFicha = inicial ? unidadesCompatibles(baseDe(inicial.presentacion.unidad)).join(', ') : ''
   const [id] = useState(nuevoId)
   const [compra, setCompra] = useState<DatosCompra | null>(null)
   const [registrarCompra, setRegistrarCompra] = useState(false)
@@ -118,15 +119,17 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 text-sm">Contenido neto del envase (opcional)</legend>
         <div className="grid grid-cols-[1fr_6rem] gap-2">
-          <input className={campoFicha} aria-label="Cantidad neta" aria-describedby={inicial?.contenidoNeto ? ayudaNetoId : undefined}
+          <input className={campoFicha} aria-label="Cantidad neta" aria-describedby={inicial ? ayudaNetoId : undefined}
             name="neto" inputMode="decimal" defaultValue={netoInicial?.cantidad} placeholder="Dato no disponible" />
-          <select className={campoFicha} aria-label="Unidad del contenido neto" name="unidadNeta" defaultValue={netoInicial?.unidad ?? inicial?.presentacion.unidad ?? 'g'}>
+          <select className={campoFicha} aria-label="Unidad del contenido neto" aria-describedby={inicial ? ayudaNetoId : undefined}
+            name="unidadNeta" defaultValue={netoInicial?.unidad ?? inicial?.presentacion.unidad ?? 'g'}>
             {['g', 'kg', 'ml', 'l', 'u'].map((u) => <option key={u}>{u}</option>)}
           </select>
         </div>
       </fieldset>
-      {inicial?.contenidoNeto && <p id={ayudaNetoId} className="m-0 text-sm text-tinta-media">
-        Si dejás la cantidad vacía, se conserva el contenido neto actual.
+      {inicial && <p id={ayudaNetoId} className="m-0 text-sm text-tinta-media">
+        En esta ficha podés usar {unidadesFicha}. Para otra familia de unidades, cargá un producto nuevo.
+        {inicial.contenidoNeto && ' Si dejás la cantidad vacía, se conserva el contenido neto actual.'}
       </p>}
       <label className="grid gap-1 text-sm">Merma (%)
         <input className={campoFicha} name="merma" inputMode="decimal" defaultValue={(inicial?.merma ?? 0) * 100} />

@@ -30,6 +30,10 @@ export function corregirEnvase(
   tieneLineas = false,
 ): ItemCatalogo {
   if (!contenidoNeto) return item
+  const familia = baseDe(item.presentacion.unidad)
+  if (familia !== baseDe(contenidoNeto.unidad)) {
+    throw new Error_Envase('Usá unidades compatibles con la presentación de esta ficha. Para otra familia de unidades, cargá un producto nuevo.')
+  }
   if (item.presentacionProvisional && !item.precios.length && !tieneLineas) {
     return {
       ...item, contenidoNeto, presentacion: contenidoNeto,
@@ -37,10 +41,7 @@ export function corregirEnvase(
     }
   }
   const anterior = item.contenidoNeto
-  if (baseDe((anterior ?? item.presentacion).unidad) !== baseDe(contenidoNeto.unidad)) {
-    throw new Error_Envase('Usá unidades compatibles con la presentación anterior.')
-  }
-  if (!anterior || item.contenidoNetoSinAsociar) {
+  if (!anterior || baseDe(anterior.unidad) !== familia || item.contenidoNetoSinAsociar) {
     return { ...item, contenidoNeto, contenidoNetoSinAsociar: true }
   }
   if (anterior.cantidad === contenidoNeto.cantidad && anterior.unidad === contenidoNeto.unidad) return item

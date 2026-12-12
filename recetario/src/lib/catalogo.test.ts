@@ -93,11 +93,25 @@ describe('corregirEnvase', () => {
     presentacionProvisional: true, precios: [], puntoPreferidoId: undefined,
   }
 
-  it('sustituye una presentación provisional sin dependencias y quita la marca', () => {
-    const corregido = corregirEnvase(provisional, ochocientosGramos)
+  it('completa una presentación provisional dentro de su familia sin dependencias y quita la marca', () => {
+    const porPeso: ItemCatalogo = { ...provisional, presentacion: { cantidad: 1, unidad: 'g' } }
+    const corregido = corregirEnvase(porPeso, ochocientosGramos)
     expect(corregido.presentacion).toEqual(ochocientosGramos)
     expect(corregido.contenidoNeto).toEqual(ochocientosGramos)
     expect(corregido.presentacionProvisional).toBeUndefined()
+  })
+
+  it('rechaza cambiar de familia una presentación provisional aun sin dependencias', () => {
+    expect(() => corregirEnvase(provisional, { cantidad: 800, unidad: 'ml' })).toThrow(/unidades compatibles/)
+  })
+
+  it('valida la familia de la presentación habitual aunque el neto previo sea de otra familia', () => {
+    const historico: ItemCatalogo = { ...item, presentacion: { cantidad: 1, unidad: 'u' } }
+    expect(() => corregirEnvase(historico, ochocientosGramos)).toThrow(/unidades compatibles/)
+    const compatible = { cantidad: 2, unidad: 'u' } as const
+    expect(corregirEnvase(historico, compatible)).toEqual({
+      ...historico, contenidoNeto: compatible, contenidoNetoSinAsociar: true,
+    })
   })
 
   it('rechaza cambiar de familia con precios, con líneas de receta o sin marca de origen', () => {
