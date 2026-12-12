@@ -22,14 +22,23 @@ function mismoTamano(primero: Presentacion, segundo: Presentacion): boolean {
   return Math.abs(a - b) <= Number.EPSILON * Math.max(a, b)
 }
 
-export function corregirEnvase(item: ItemCatalogo, contenidoNeto: Presentacion | undefined): ItemCatalogo {
-  const anterior = item.contenidoNeto ?? item.presentacion
-  if (!contenidoNeto || (anterior.cantidad === contenidoNeto.cantidad && anterior.unidad === contenidoNeto.unidad)) {
-    return { ...item, contenidoNeto }
+export class Error_Envase extends Error {}
+
+export function corregirEnvase(
+  item: ItemCatalogo,
+  contenidoNeto: Presentacion | undefined,
+  tieneLineas = false,
+): ItemCatalogo {
+  if (!contenidoNeto) return item
+  if (item.presentacionProvisional && !item.precios.length && !tieneLineas) {
+    return { ...item, contenidoNeto, presentacion: contenidoNeto, presentacionProvisional: undefined }
   }
-  if (baseDe(anterior.unidad) !== baseDe(contenidoNeto.unidad)) {
-    throw new Error('Usá unidades compatibles con el envase anterior.')
+  const anterior = item.contenidoNeto
+  if (baseDe((anterior ?? item.presentacion).unidad) !== baseDe(contenidoNeto.unidad)) {
+    throw new Error_Envase('Usá unidades compatibles con la presentación anterior.')
   }
+  if (!anterior) return { ...item, contenidoNeto }
+  if (anterior.cantidad === contenidoNeto.cantidad && anterior.unidad === contenidoNeto.unidad) return item
   return {
     ...item,
     contenidoNeto,

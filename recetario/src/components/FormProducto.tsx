@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { nuevoId } from '../data/almacen'
 import { baseDe, type Unidad } from '../lib/costeo'
 import { prepararFoto } from '../data/fotos'
@@ -33,6 +33,7 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
   alCancelar: () => void
 }) {
   const netoInicial = inicial?.contenidoNeto ?? resultado?.presentacion
+  const ayudaNetoId = useId()
   const [id] = useState(nuevoId)
   const [compra, setCompra] = useState<DatosCompra | null>(null)
   const [registrarCompra, setRegistrarCompra] = useState(false)
@@ -62,15 +63,10 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
         setError('Revisá el nombre, el contenido neto y la merma.')
         return
       }
-      const contenidoNeto = neto > 0 ? { cantidad: neto, unidad: leer('unidadNeta') as Unidad } : undefined
+      const contenidoNeto = neto > 0 ? { cantidad: neto, unidad: leer('unidadNeta') as Unidad } : inicial?.contenidoNeto
       const compraReal = registrarCompra ? compra : null
       const presentacion = inicial?.presentacion ?? compraReal?.presentacion ?? contenidoNeto ??
         { cantidad: 1, unidad: leer('unidadUso') as Unidad }
-      const envaseAnterior = inicial?.contenidoNeto ?? inicial?.presentacion
-      if (contenidoNeto && envaseAnterior && baseDe(contenidoNeto.unidad) !== baseDe(envaseAnterior.unidad)) {
-        setError('Usá unidades compatibles con el envase anterior.')
-        return
-      }
       if (contenidoNeto && compraReal && baseDe(contenidoNeto.unidad) !== baseDe(presentacion.unidad)) {
         setError('Usá unidades compatibles para el envase y la compra.')
         return
@@ -94,6 +90,7 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
           id: codigo ? `gtin-${claveCodigo(codigo)}` : id, tipo: 'ingrediente', codigo,
           tono: '#EDE2CB', usos: [],
           precios: compraReal?.precio ? [compraReal.precio] : [], puntoPreferidoId: compraReal?.precio?.puntoId,
+          presentacionProvisional: !inicial && !compraReal && !contenidoNeto ? true : undefined,
           ...inicial,
           nombre,
           marca: leer('marca') || undefined,
@@ -121,12 +118,16 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 text-sm">Contenido neto del envase (opcional)</legend>
         <div className="grid grid-cols-[1fr_6rem] gap-2">
-          <input className={campoFicha} aria-label="Cantidad neta" name="neto" inputMode="decimal" defaultValue={netoInicial?.cantidad} placeholder="Dato no disponible" />
+          <input className={campoFicha} aria-label="Cantidad neta" aria-describedby={inicial?.contenidoNeto ? ayudaNetoId : undefined}
+            name="neto" inputMode="decimal" defaultValue={netoInicial?.cantidad} placeholder="Dato no disponible" />
           <select className={campoFicha} aria-label="Unidad del contenido neto" name="unidadNeta" defaultValue={netoInicial?.unidad ?? inicial?.presentacion.unidad ?? 'g'}>
             {['g', 'kg', 'ml', 'l', 'u'].map((u) => <option key={u}>{u}</option>)}
           </select>
         </div>
       </fieldset>
+      {inicial?.contenidoNeto && <p id={ayudaNetoId} className="m-0 text-sm text-tinta-media">
+        Si dejás la cantidad vacía, se conserva el contenido neto actual.
+      </p>}
       <label className="grid gap-1 text-sm">Merma (%)
         <input className={campoFicha} name="merma" inputMode="decimal" defaultValue={(inicial?.merma ?? 0) * 100} />
       </label>

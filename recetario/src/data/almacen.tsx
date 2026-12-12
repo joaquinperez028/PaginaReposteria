@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { MetodoPrecio } from '../lib/costeo'
 import type { Configuracion, Equipo, ItemCatalogo, LineaReceta, PrecioEnPunto, PuntoVenta, Receta } from '../lib/tipos'
 import { claveCodigo } from '../lib/codigo'
-import { corregirEnvase } from '../lib/catalogo'
+import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
 
@@ -98,11 +98,14 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
     case 'editarItem': {
       const {
         foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId,
-        presentacion: _presentacion, contenidoNeto, ...campos
+        presentacion: _presentacion, presentacionProvisional, contenidoNeto, ...campos
       } = accion.item
       const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
+      const tieneLineas = Boolean(accion.editarEnvase && presentacionProvisional && contenidoNeto) &&
+        (await base.registros.find().exec()).some((doc) => doc.id.startsWith('receta:') &&
+          (JSON.parse(doc.contenido) as Receta).lineas.some((linea) => linea.itemId === campos.id))
       await cambiar<ItemCatalogo>(`catalogo:${campos.id}`, (actual) => ({
-        ...(accion.editarEnvase ? corregirEnvase(actual, contenidoNeto) : actual), ...campos,
+        ...(accion.editarEnvase ? corregirEnvase(actual, contenidoNeto, tieneLineas) : actual), ...campos,
         ...(accion.foto !== undefined ? { fotoId, foto: undefined } : {}),
       }))
       break
@@ -187,7 +190,9 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
         return true
       } catch (causa) {
         const mensaje = causa instanceof Error ? causa.message : ''
-        setError(mensaje === 'Ese código ya está en el catálogo.' ? mensaje : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
+        setError(causa instanceof Error_Envase || mensaje === 'Ese código ya está en el catálogo.'
+          ? mensaje
+          : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
         return false
       }
     },

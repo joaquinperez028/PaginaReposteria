@@ -42,6 +42,8 @@ export interface ItemCatalogo {
   fotoId?: string
   /** Presentación habitual de compra: 1 kg, 500 g, 900 ml, 30 u… */
   presentacion: Presentacion
+  /** La presentación solo indica una unidad de uso elegida al crear la ficha. */
+  presentacionProvisional?: true
   merma: number // 0–1
   coccionMin?: number
   usos: string[]

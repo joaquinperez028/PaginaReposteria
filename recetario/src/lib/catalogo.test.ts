@@ -45,17 +45,55 @@ describe('corregirEnvase', () => {
     ])
   })
 
-  it('usa la presentación habitual anterior si el contenido neto no estaba cargado', () => {
+  it('conserva la presentación y los precios de una ficha histórica sin neto', () => {
     const anterior = { ...item, contenidoNeto: undefined }
     const nuevo = { cantidad: 0.8, unidad: 'kg' } as const
     const corregido = corregirEnvase(anterior, nuevo)
     expect(corregido.contenidoNeto).toEqual(nuevo)
-    expect(corregido.presentacion).toEqual(nuevo)
-    expect(corregido.precios[1].presentacion).toEqual(nuevo)
+    expect(corregido.presentacion).toEqual(anterior.presentacion)
+    expect(corregido.precios).toEqual(anterior.precios)
   })
 
-  it('conserva las presentaciones al dejar vacío el dato opcional', () => {
-    expect(corregirEnvase(item, undefined)).toEqual({ ...item, contenidoNeto: undefined })
+  it('conserva el neto al dejarlo vacío y usa ese neto anterior en la siguiente corrección', () => {
+    const diferente = { ...item, presentacion: { cantidad: 1, unidad: 'kg' } as const }
+    const guardadoVacio = corregirEnvase(diferente, undefined)
+    expect(guardadoVacio).toEqual(diferente)
+    const corregido = corregirEnvase(guardadoVacio, ochocientosGramos)
+    expect(corregido.presentacion).toEqual(diferente.presentacion)
+    expect(corregido.precios[0]).toEqual(diferente.precios[0])
+    expect(corregido.precios[2]).toEqual(diferente.precios[2])
+    expect(corregido.precios[1].presentacion).toEqual(ochocientosGramos)
+  })
+
+  it('actualiza un precio explícito en litros equivalente al neto anterior en mililitros', () => {
+    const neto = { cantidad: 900, unidad: 'ml' } as const
+    const aceite = { ...item, contenidoNeto: neto, presentacion: neto, precios: [
+      { precio: 99, fecha, presentacion: { cantidad: 0.9, unidad: 'l' } as const },
+      { precio: 120, fecha, presentacion: { cantidad: 1, unidad: 'l' } as const },
+    ] }
+    const nuevo = { cantidad: 750, unidad: 'ml' } as const
+    expect(corregirEnvase(aceite, nuevo).precios).toEqual([
+      { ...aceite.precios[0], presentacion: nuevo }, aceite.precios[1],
+    ])
+  })
+
+  const provisional: ItemCatalogo = {
+    ...item, contenidoNeto: undefined, presentacion: { cantidad: 1, unidad: 'u' },
+    presentacionProvisional: true, precios: [], puntoPreferidoId: undefined,
+  }
+
+  it('sustituye una presentación provisional sin dependencias y quita la marca', () => {
+    const corregido = corregirEnvase(provisional, ochocientosGramos)
+    expect(corregido.presentacion).toEqual(ochocientosGramos)
+    expect(corregido.contenidoNeto).toEqual(ochocientosGramos)
+    expect(corregido.presentacionProvisional).toBeUndefined()
+  })
+
+  it('rechaza cambiar de familia con precios, con líneas de receta o sin marca de origen', () => {
+    expect(() => corregirEnvase({ ...provisional, precios: item.precios }, ochocientosGramos)).toThrow(/unidades compatibles/)
+    expect(() => corregirEnvase(provisional, ochocientosGramos, true)).toThrow(/unidades compatibles/)
+    expect(() => corregirEnvase({ ...provisional, presentacionProvisional: undefined }, ochocientosGramos))
+      .toThrow(/unidades compatibles/)
   })
 
   it('conserva las unidades de los precios al guardar el mismo contenido neto', () => {
