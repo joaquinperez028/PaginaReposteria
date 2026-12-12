@@ -249,14 +249,15 @@ const fuenteUpc: Fuente = {
 }
 
 /** Orden de preferencia: Uruguay → bases abiertas → Argentina/Brasil → internacional. */
+const FUENTE_APP = fuenteOpenFacts(OPEN_FACTS[0], true)
 const FUENTES: Fuente[] = [
   ...TIENDAS_VTEX.filter((t) => t.pais === 'UY').map(fuenteVtex),
-  ...OPEN_FACTS.map((fuente) => fuenteOpenFacts(fuente)),
+  FUENTE_APP,
+  ...OPEN_FACTS.slice(1).map((fuente) => fuenteOpenFacts(fuente)),
   fuenteCosmos,
   ...TIENDAS_VTEX.filter((t) => t.pais !== 'UY').map(fuenteVtex),
   fuenteUpc,
 ]
-const FUENTE_APP = fuenteOpenFacts(OPEN_FACTS[0], true)
 
 export async function buscarProductoConDiagnostico(codigo: string, soloOff = false): Promise<{ resultados: ResultadoProducto[]; fuentes: EstadoFuente[] }> {
   if (!/^\d{8,14}$/.test(codigo)) return { resultados: [], fuentes: [] }
@@ -278,8 +279,10 @@ export async function buscarProductoConDiagnostico(codigo: string, soloOff = fal
       }
     }),
   )
+  const resultados = salidas.flatMap((s) => (s.resultado ? [s.resultado] : []))
   return {
-    resultados: salidas.flatMap((s) => (s.resultado ? [s.resultado] : [])),
+    // Una ficha parcial sigue disponible, detrás de las coincidencias con nombre.
+    resultados: resultados.sort((a, b) => Number(Boolean(b.nombre)) - Number(Boolean(a.nombre))),
     fuentes: salidas.map((s) => s.estado),
   }
 }

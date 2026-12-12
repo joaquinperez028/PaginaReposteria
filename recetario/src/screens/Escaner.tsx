@@ -64,18 +64,21 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
     const control = new AbortController()
     consultaRef.current = control
     cambiarHoja({ tipo: 'buscando', codigo })
-    const { estado, resultados } = await buscarProductoEnFuentes(codigo, AbortSignal.any([control.signal, AbortSignal.timeout(16000)]))
-    if (control.signal.aborted) return
+    const tiempoMaximo = window.setTimeout(() => control.abort(), 16000)
+    const { estado, resultados } = await buscarProductoEnFuentes(codigo, control.signal)
+      .finally(() => window.clearTimeout(tiempoMaximo))
+    if (consultaRef.current !== control) return
     consultaRef.current = null
+    const resultado = resultados[0]
     const avisos: Record<ConsultaProducto['estado'], string> = {
-      encontrado: resultados[0]?.nombre
-        ? 'Encontrado en Open Food Facts. Revisá los datos del envase.'
-        : 'Open Food Facts tiene una ficha parcial. Completá los datos del envase.',
-      'no-encontrado': 'Open Food Facts no encontró el producto. Podés cargarlo a mano.',
+      encontrado: resultado?.nombre
+        ? `Encontrado en ${resultado.fuenteNombre}. Revisá los datos del envase.`
+        : `Ficha parcial de ${resultado?.fuenteNombre}. Completá los datos del envase.`,
+      'no-encontrado': 'No encontramos el producto en las fuentes consultadas. Podés cargarlo a mano.',
       'sin-conexion': 'Sin conexión. Podés guardarlo a mano y reutilizarlo sin internet.',
-      indisponible: 'Open Food Facts está temporalmente indisponible. Podés cargarlo a mano.',
+      indisponible: 'La búsqueda está temporalmente indisponible. Podés cargarlo a mano.',
     }
-    cambiarHoja({ tipo: 'nuevo', codigo, resultado: resultados[0], aviso: avisos[estado] })
+    cambiarHoja({ tipo: 'nuevo', codigo, resultado, aviso: avisos[estado] })
   }, [catalogo, cambiarHoja])
 
   const { videoRef, estado, linterna, alternarLinterna, cambiarCamara, variasCamaras } = useLectorCodigos(manejarCodigo, hoja !== null, !manual)
@@ -260,7 +263,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
                 {hoja.codigo && <span className="numeros text-[13px] text-tinta-suave">{legible(hoja.codigo)}</span>}
               </div>
               {hoja.tipo === 'buscando' && <>
-                <p role="status">Buscando en Open Food Facts…</p>
+                <p role="status">Buscando en fuentes externas…</p>
                 <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Cancelar</button>
               </>}
               {hoja.tipo === 'catalogo' && <>

@@ -10,7 +10,7 @@ export type ConsultaProducto = {
 export async function buscarProductoEnFuentes(codigo: string, signal: AbortSignal): Promise<ConsultaProducto> {
   if (!navigator.onLine) return { estado: 'sin-conexion', resultados: [] }
   try {
-    const res = await fetch(`/api/producto?fuente=off&diagnostico=1&codigo=${encodeURIComponent(codigo)}`, { signal })
+    const res = await fetch(`/api/producto?diagnostico=1&codigo=${encodeURIComponent(codigo)}`, { signal })
     if (!res.ok) throw new Error('Consulta no disponible')
     const { resultados, fuentes } = await res.json() as { resultados: ResultadoProducto[]; fuentes: EstadoFuente[] }
     if (resultados.length) return { estado: 'encontrado', resultados }
