@@ -112,7 +112,7 @@ export async function altaOpcionIngrediente(base: Base, usuario: string, tipo: T
     ?? insertar(base, usuario, `${tipo}:${id}`, { id, nombre: limpiar(nombre), activa: true })
 }
 
-function enlaceMaps(texto: string) {
+export function enlaceMaps(texto: string) {
   let url: URL
   try {
     url = new URL(texto)
@@ -132,6 +132,9 @@ function claveEnlace(texto?: string) {
   const url = texto && enlaceMaps(texto)
   if (!url) return texto?.trim()
   url.hash = ''
+  for (const parametro of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'gclid', 'fbclid', 'g_st', 'g_ep', 'entry']) {
+    url.searchParams.delete(parametro)
+  }
   url.searchParams.sort()
   return url.href
 }
@@ -140,28 +143,67 @@ function descriptores(punto: PuntoVenta) {
   return [clave(punto.localidad), clave(punto.notas)].filter(Boolean)
 }
 
-export function altaPuntoVenta(base: Base, usuario: string, punto: PuntoVenta) {
-  // Serializa las altas de esta API entre pestañas del mismo origen y base.
+export class Error_Punto_Venta extends Error {}
+
+function normalizarPunto({ id, nombre, localidad, notas, mapsUrl }: PuntoVenta): PuntoVenta {
+  if (!id.trim()) throw new Error_Punto_Venta('El lugar necesita un identificador.')
+  return {
+    id, nombre: limpiar(nombre), localidad: limpiar(localidad) || undefined,
+    notas: notas?.trim() || undefined, mapsUrl: mapsUrl?.trim() || undefined,
+  }
+}
+
+function mismaIdentidad(a: PuntoVenta, b: PuntoVenta) {
+  return clave(a.nombre) === clave(b.nombre) && clave(a.localidad) === clave(b.localidad)
+    && clave(a.notas) === clave(b.notas) && claveEnlace(a.mapsUrl) === claveEnlace(b.mapsUrl)
+}
+
+function comprobarReintento(actual: PuntoVenta, solicitado: PuntoVenta) {
+  if (actual.id !== solicitado.id || !mismaIdentidad(actual, solicitado)) {
+    throw new Error_Punto_Venta('El identificador ya corresponde a un lugar con otros datos. Cancelá el alta y elegí un lugar existente o iniciá una nueva.')
+  }
+  return actual
+}
+
+function validarPunto(nuevo: PuntoVenta, puntos: PuntoVenta[]) {
+  if (!nuevo.nombre) throw new Error_Punto_Venta('Ingresá un nombre para el lugar.')
+  if (nuevo.mapsUrl && !enlaceMaps(nuevo.mapsUrl)) {
+    throw new Error_Punto_Venta('Ingresá un enlace HTTPS de Google Maps.')
+  }
+  const detalles = descriptores(nuevo)
+  const colision = puntos.some((otro) => otro.id !== nuevo.id && clave(otro.nombre) === clave(nuevo.nombre)
+    && (!nuevo.mapsUrl || claveEnlace(otro.mapsUrl) === claveEnlace(nuevo.mapsUrl)
+      || !detalles.some((detalle) => !descriptores(otro).includes(detalle))))
+  if (colision) {
+    throw new Error_Punto_Venta('Indicá una localidad u observación y un enlace de Google Maps distintos para la sucursal, o elegí el lugar existente.')
+  }
+}
+
+export async function altaPuntoVenta(base: Base, usuario: string, punto: PuntoVenta): Promise<PuntoVenta> {
   return navigator.locks.request(`recetario-puntos:${base.db.name}`, async () => {
-    const id = `punto:${punto.id}`
+    const nuevo = normalizarPunto(punto)
+    const id = `punto:${nuevo.id}`
     const existente = await base.registros.findOne(id).exec()
-    if (existente) return JSON.parse(existente.contenido) as PuntoVenta
+    if (existente) return comprobarReintento(JSON.parse(existente.contenido) as PuntoVenta, nuevo)
+    validarPunto(nuevo, leer<PuntoVenta>(await base.registros.find().exec(), 'punto'))
+    return comprobarReintento(await insertar(base, usuario, id, nuevo), nuevo)
+  })
+}
 
-    const nombre = limpiar(punto.nombre)
-    if (!nombre) throw new Error('Ingresá un nombre para el lugar.')
-    const localidad = limpiar(punto.localidad) || undefined
-    const notas = punto.notas?.trim() || undefined
-    const mapsUrl = punto.mapsUrl?.trim() || undefined
-    if (mapsUrl && !enlaceMaps(mapsUrl)) throw new Error('Ingresá un enlace HTTPS de Google Maps.')
-
-    const nuevo = { id: punto.id, nombre, localidad, notas, mapsUrl }
+export async function editarPuntoVenta(base: Base, usuario: string, punto: PuntoVenta): Promise<PuntoVenta> {
+  return navigator.locks.request(`recetario-puntos:${base.db.name}`, async () => {
+    const nuevo = normalizarPunto(punto)
+    const doc = await base.registros.findOne(`punto:${nuevo.id}`).exec()
+    if (!doc) throw new Error_Punto_Venta('El lugar ya no está disponible.')
     const puntos = leer<PuntoVenta>(await base.registros.find().exec(), 'punto')
-    const homonimos = puntos.filter((otro) => clave(otro.nombre) === clave(nombre))
-    const detalles = descriptores(nuevo)
-    if (homonimos.some((otro) => !mapsUrl || claveEnlace(otro.mapsUrl) === claveEnlace(mapsUrl)
-      || !detalles.some((detalle) => !descriptores(otro).includes(detalle)))) {
-      throw new Error('Indicá una localidad u observación y un enlace de Google Maps distintos para la sucursal.')
-    }
-    return insertar(base, usuario, id, nuevo)
+    await doc.incrementalModify((registro: Registro) => {
+      const actual = JSON.parse(registro.contenido) as PuntoVenta
+      if (!mismaIdentidad(actual, nuevo)) validarPunto(nuevo, puntos)
+      return {
+        ...registro, ...version(usuario, registro.editado),
+        contenido: JSON.stringify({ ...actual, ...nuevo }),
+      }
+    })
+    return nuevo
   })
 }

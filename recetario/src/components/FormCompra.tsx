@@ -1,9 +1,10 @@
 // "¿Cuánto compraste, cuánto pagaste y dónde?" — se usa al cargar un producto y al actualizar un precio.
 import { useEffect, useState } from 'react'
-import { useDatos, nuevoId } from '../data/almacen'
+import { useDatos } from '../data/almacen'
 import { baseDe, precioPorUnidadBase, type Presentacion, type Unidad } from '../lib/costeo'
 import { costo } from '../lib/formato'
 import type { PrecioEnPunto, PuntoVenta } from '../lib/tipos'
+import { FormPuntoVenta } from './FormPuntoVenta'
 
 const UNIDADES: { u: Unidad; texto: string }[] = [
   { u: 'g', texto: 'g' },
@@ -44,8 +45,9 @@ export function CamposCompra({
   const [cantidad, setCantidad] = useState(inicial?.presentacion ? String(inicial.presentacion.cantidad) : '')
   const [unidad, setUnidad] = useState<Unidad>(inicial?.presentacion?.unidad ?? unidadesPermitidas?.[0] ?? 'g')
   const [precio, setPrecio] = useState(inicial?.precio === undefined ? '' : String(inicial.precio))
-  const [puntoId, setPuntoId] = useState(inicial?.puntoId ?? (inicial?.puntoNombre ? '__nuevo' : ''))
-  const [puntoNombre, setPuntoNombre] = useState(inicial?.puntoNombre ?? '')
+  const [puntoId, setPuntoId] = useState(inicial?.puntoId ?? '')
+  const [agregandoPunto, setAgregandoPunto] = useState(Boolean(!inicial?.puntoId && inicial?.puntoNombre))
+  const [puntoGuardado, setPuntoGuardado] = useState<PuntoVenta>()
   const [fecha, setFecha] = useState(inicial?.fecha?.slice(0, 10) ?? new Date().toLocaleDateString('sv-SE'))
 
   const positivo = (texto: string) => Number.isFinite(numero(texto)) && numero(texto) > 0
@@ -56,29 +58,23 @@ export function CamposCompra({
   const porBase = presentacion && precioOk ? precioPorUnidadBase(numero(precio), presentacion) : undefined
 
   // Calcula el resultado y avisa al formulario padre en cada cambio.
-  function emitir(c = cantidad, u = unidad, p = precio, pid = puntoId, pn = puntoNombre, dia = fecha) {
-    const pres = positivo(c) ? { cantidad: numero(c), unidad: u } : undefined
-    const conPrecio = importeValido(p)
-    if (!pres || ((precioObligatorio || p.trim()) && !conPrecio) || (conPrecio && (!dia || (pid === '__nuevo' && !pn.trim())))) {
+  useEffect(() => {
+    if (agregandoPunto || !cantidadOk || ((precioObligatorio || precio.trim()) && !precioOk) || (precioOk && !fecha)) {
       onCambio(null)
       return
     }
-    if (!conPrecio) {
-      onCambio({ presentacion: pres })
-      return
-    }
-    const puntoNuevo = pid === '__nuevo' ? { id: `p-${nuevoId()}`, nombre: pn.trim() } : undefined
+    const pres = { cantidad: numero(cantidad), unidad }
     onCambio({
       presentacion: pres,
-      puntoNuevo,
-      precio: { puntoId: puntoNuevo?.id ?? (pid || undefined), precio: numero(p), presentacion: pres, fecha: `${dia}T00:00:00`, fuente: 'manual' },
+      precio: precioOk ? {
+        puntoId: puntoId || undefined, precio: numero(precio), presentacion: pres, fecha: `${fecha}T00:00:00`, fuente: 'manual',
+      } : undefined,
     })
-  }
-
-  useEffect(() => emitir(), []) // valores iniciales
+  }, [agregandoPunto, cantidad, cantidadOk, fecha, onCambio, precio, precioObligatorio, precioOk, puntoId, unidad])
 
   const campo = 'h-[52px] w-full min-w-0 rounded-[14px] border-[1.5px] border-borde-fuerte bg-tarjeta px-3.5 text-cacao outline-none focus:border-frutilla'
   const disponibles = UNIDADES.filter((x) => !unidadesPermitidas || unidadesPermitidas.includes(x.u))
+  const lugares = puntoGuardado && !puntos.some(({ id }) => id === puntoGuardado.id) ? [...puntos, puntoGuardado] : puntos
 
   return (
     <div className="flex flex-col gap-3">
@@ -91,10 +87,7 @@ export function CamposCompra({
               inputMode="decimal"
               value={cantidad}
               placeholder="500"
-              onChange={(e) => {
-                setCantidad(e.target.value)
-                emitir(e.target.value)
-              }}
+              onChange={(e) => setCantidad(e.target.value)}
               className={`numeros text-xl ${campo}`}
             />
           </label>
@@ -105,10 +98,7 @@ export function CamposCompra({
                 role="radio"
                 aria-checked={unidad === u}
                 key={u}
-                onClick={() => {
-                  setUnidad(u)
-                  emitir(cantidad, u)
-                }}
+                onClick={() => setUnidad(u)}
                 className={`h-[52px] flex-1 rounded-xl text-[15px] font-semibold ${
                   unidad === u ? 'bg-cacao text-fondo' : 'border-[1.5px] border-borde-fuerte bg-tarjeta text-cacao'
                 }`}
@@ -129,10 +119,7 @@ export function CamposCompra({
               inputMode="decimal"
               value={precio}
               placeholder={precioObligatorio ? '' : 'opcional'}
-              onChange={(e) => {
-                setPrecio(e.target.value)
-                emitir(cantidad, unidad, e.target.value)
-              }}
+              onChange={(e) => setPrecio(e.target.value)}
               className="numeros w-full min-w-0 bg-transparent text-xl outline-none placeholder:text-base placeholder:text-tinta-suave"
             />
           </span>
@@ -141,44 +128,41 @@ export function CamposCompra({
           Comercio (opcional)
           <select
             value={puntoId}
-            onChange={(e) => {
-              setPuntoId(e.target.value)
-              emitir(cantidad, unidad, precio, e.target.value)
-            }}
+            disabled={agregandoPunto}
+            onChange={(e) => setPuntoId(e.target.value)}
             className={`text-base ${campo}`}
           >
             <option value="">Sin comercio</option>
-            {puntos.map((p) => (
+            {puntoId && !lugares.some(({ id }) => id === puntoId) &&
+              <option value={puntoId}>Comercio histórico</option>}
+            {lugares.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nombre}
+                {[p.nombre, p.localidad, p.notas].filter(Boolean).join(' · ')}
               </option>
             ))}
-            <option value="__nuevo">Otro lugar…</option>
           </select>
         </label>
       </div>
 
       <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
         Fecha de compra
-        <input type="date" className={campo} value={fecha} onChange={(e) => {
-          setFecha(e.target.value)
-          emitir(cantidad, unidad, precio, puntoId, puntoNombre, e.target.value)
-        }} />
+        <input type="date" className={campo} value={fecha} onChange={(e) => setFecha(e.target.value)} />
       </label>
 
-      {puntoId === '__nuevo' && (
-        <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
-          Nombre del lugar
-          <input
-            value={puntoNombre}
-            placeholder="Ej: Feria del Parque Rodó"
-            onChange={(e) => {
-              setPuntoNombre(e.target.value)
-              emitir(cantidad, unidad, precio, puntoId, e.target.value)
-            }}
-            className={`text-base ${campo}`}
-          />
-        </label>
+      {agregandoPunto ? (
+        <FormPuntoVenta
+          nombreInicial={inicial?.puntoNombre}
+          textoGuardar="Guardar lugar para próximas compras"
+          alGuardar={(punto) => {
+            setPuntoGuardado(punto)
+            setPuntoId(punto.id)
+            setAgregandoPunto(false)
+          }}
+          alCancelar={() => setAgregandoPunto(false)}
+        />
+      ) : (
+        <button type="button" className="min-h-11 self-start rounded-xl border border-borde-fuerte px-3 text-sm font-semibold"
+          onClick={() => setAgregandoPunto(true)}>Agregar lugar</button>
       )}
 
       {porBase !== undefined && presentacion && (

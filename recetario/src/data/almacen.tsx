@@ -5,6 +5,7 @@ import { claveCodigo } from '../lib/codigo'
 import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
+import { altaPuntoVenta, editarPuntoVenta, Error_Punto_Venta } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -61,14 +62,7 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
       receta.lineas.some((actual) => actual.id === linea.id) ? receta : { ...receta, lineas: [...receta.lineas, linea] })
   }
   if ('punto' in accion && accion.punto) {
-    const id = `punto:${accion.punto.id}`
-    if (!await base.registros.findOne(id).exec()) {
-      try {
-        await crear(id, accion.punto)
-      } catch (error) {
-        if (!await base.registros.findOne(id).exec()) throw error
-      }
-    }
+    await altaPuntoVenta(base, usuario, accion.punto)
   }
   switch (accion.tipo) {
     case 'actualizarPrecio':
@@ -145,6 +139,7 @@ interface Datos {
   puntos: PuntoVenta[]
   equipos: Equipo[]
   config: Configuracion
+  guardarPunto: (punto: PuntoVenta, editar: boolean) => Promise<PuntoVenta>
   despachar: (accion: Accion) => Promise<boolean>
 }
 
@@ -184,6 +179,9 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
     puntos: leer<PuntoVenta>('punto'),
     equipos: leer<Equipo>('equipo'),
+    guardarPunto: (punto, editar) => editar
+      ? editarPuntoVenta(base, usuario, punto)
+      : altaPuntoVenta(base, usuario, punto),
     async despachar(accion) {
       try {
         await aplicar(base, usuario, accion)
@@ -191,7 +189,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
         return true
       } catch (causa) {
         const mensaje = causa instanceof Error ? causa.message : ''
-        setError(causa instanceof Error_Envase || mensaje === 'Ese código ya está en el catálogo.'
+        setError(causa instanceof Error_Envase || causa instanceof Error_Punto_Venta || mensaje === 'Ese código ya está en el catálogo.'
           ? mensaje
           : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
         return false

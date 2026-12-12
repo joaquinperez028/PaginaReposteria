@@ -8,7 +8,7 @@ import { DetalleReceta } from './screens/DetalleReceta'
 import { Escaner } from './screens/Escaner'
 import { FichaIngrediente } from './screens/FichaIngrediente'
 import { ListaIngredientes } from './screens/ListaIngredientes'
-import { Proximamente } from './screens/Proximamente'
+import { PuntosVenta } from './screens/PuntosVenta'
 import { FichaReceta } from './screens/FichaReceta'
 
 /** Rutas con hash (#/receta/torta): funcionan sin servidor y sin conexión. */
@@ -39,7 +39,7 @@ function Pantalla({ perfil, cerrar }: { perfil: Perfil | null; cerrar: () => voi
     case 'ingredientes':
       return <ListaIngredientes />
     case 'puntos':
-      return <Proximamente titulo="Puntos de venta" />
+      return <PuntosVenta />
     case 'ajustes':
       return <Espacio perfil={perfil} cerrar={cerrar} />
     default:

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { abrirBase, version, type Base } from './base'
-import { altaOpcionIngrediente, altaPuntoVenta, leerCatalogos } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, leerCatalogos } from './catalogos'
 import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 
 const usuario = 'local'
@@ -112,4 +112,42 @@ it('admite lugares históricos y exige distinción de sucursales para altas hom�
   expect(lectura.puntos).toHaveLength(4)
   expect(lectura.puntos).toEqual(expect.arrayContaining([anterior, incompleto, creado, otra]))
   expect(lectura.fichas[0].precios[0].puntoId).toBe(anterior.id)
+})
+
+it('rechaza un ID vacío y solo acepta un reintento con el mismo lugar', async () => {
+  const punto = { id: 'lugar', nombre: 'Feria', localidad: 'Cordón' }
+  await expect(altaPuntoVenta(base, usuario, { ...punto, id: '  ' })).rejects.toThrow('identificador')
+  const guardado = await altaPuntoVenta(base, usuario, punto)
+  await expect(altaPuntoVenta(base, usuario, { ...punto, nombre: ' FERIA ' })).resolves.toEqual(guardado)
+  await expect(altaPuntoVenta(base, usuario, { ...punto, localidad: 'Centro' })).rejects.toThrow('otros datos')
+  expect((await leerCatalogos(base)).puntos).toEqual([guardado])
+})
+
+it('compara enlaces de sucursales sin seguimiento y conserva los parámetros de destino', async () => {
+  const punto = {
+    id: 'lugar', nombre: 'Feria', localidad: 'Cordón',
+    mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Cordón&gclid=ejemplo',
+  }
+  const guardado = await altaPuntoVenta(base, usuario, punto)
+  const otra = {
+    ...punto, id: 'otra', localidad: 'Centro',
+    mapsUrl: 'https://www.google.com/maps/search/?utm_source=prueba&query=Cordón&api=1&g_st=ic',
+  }
+  await expect(altaPuntoVenta(base, usuario, otra)).rejects.toThrow('enlace de Google Maps distintos')
+  await expect(altaPuntoVenta(base, usuario, { ...punto, mapsUrl: otra.mapsUrl })).resolves.toEqual(guardado)
+  await expect(altaPuntoVenta(base, usuario, { ...otra, mapsUrl: otra.mapsUrl.replace('Cordón', 'Centro') })).resolves.toMatchObject({ id: 'otra' })
+})
+
+it('edita con el ID original y admite guardar un histórico homónimo incompleto', async () => {
+  const historico = { id: 'historico', nombre: 'Feria' }
+  await insertar('punto:historico', historico)
+  await insertar('punto:otro', { id: 'otro', nombre: 'Feria' })
+  await insertar('catalogo:a', ingrediente('a'))
+  await expect(editarPuntoVenta(base, usuario, { ...historico, nombre: ' FERIA ' })).resolves.toMatchObject({ id: historico.id })
+  await expect(editarPuntoVenta(base, usuario, { ...historico, localidad: 'Centro' })).rejects.toThrow('sucursal')
+  const actualizado = await editarPuntoVenta(base, usuario, { ...historico, nombre: 'Mercado', localidad: 'Centro' })
+  const { fichas, puntos } = await leerCatalogos(base)
+  expect(puntos).toContainEqual(actualizado)
+  expect(fichas[0].precios).toEqual(ingrediente('a').precios)
+  expect(fichas[0].puntoPreferidoId).toBe(historico.id)
 })

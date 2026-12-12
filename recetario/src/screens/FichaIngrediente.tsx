@@ -106,14 +106,15 @@ export function FichaIngrediente({ id }: { id?: string }) {
           <Lista>
             {precios.map((p) => {
               const punto = puntos.find((x) => x.id === p.puntoId)
+              const nombrePunto = punto && [punto.nombre, punto.localidad, punto.notas].filter(Boolean).join(' · ')
               const dias = diasDesde(p.fecha)
               const viejo = dias > config.diasPrecioViejo
               const esUsado = usado?.puntoId === p.puntoId
               const esBarato = barato?.puntoId === p.puntoId && precios.length > 1
               return (
                 <div key={p.puntoId} className={`flex items-center justify-between gap-3 px-3.5 py-3 ${viejo ? 'bg-aviso-suave' : ''}`}>
-                  <span className="flex flex-col gap-1">
-                    <span className="font-sans text-base font-medium">{punto?.nombre ?? 'Sin comercio'}</span>
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="break-words font-sans text-base font-medium">{nombrePunto ?? 'Sin comercio'}</span>
                     <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[13px] ${viejo ? 'text-aviso' : 'text-tinta-suave'}`}>
                       {viejo && <span className="rounded-[5px] bg-aviso-fondo px-1.5 text-xs font-semibold text-aviso">Desactualizado</span>}
                       {!viejo && esBarato && <span className="rounded-[5px] bg-pistacho-claro px-1.5 text-xs font-semibold text-pistacho">Más barato</span>}
@@ -132,8 +133,8 @@ export function FichaIngrediente({ id }: { id?: string }) {
                   </span>
                   <button
                     onClick={() => setHoja({ precio: p })}
-                    aria-label={`Editar precio en ${punto?.nombre ?? 'este lugar'}`}
-                    className="flex flex-col items-end text-right"
+                    aria-label={`Editar precio en ${nombrePunto ?? 'este lugar'}`}
+                    className="flex shrink-0 flex-col items-end text-right"
                   >
                     <span className="text-lg font-medium">{pesos(p.precio)}</span>
                     <span className="text-xs text-tinta-suave">
