@@ -20,6 +20,15 @@ type Hoja =
   | { tipo: 'manual' | 'foto' }
   | { tipo: 'cantidad'; codigo: string; item: ItemCatalogo; punto?: PuntoVenta; altaId: string }
 
+const nombresHoja = {
+  catalogo: 'Producto encontrado en tu catálogo',
+  buscando: 'Buscando producto',
+  nuevo: 'Ficha nueva de producto',
+  manual: 'Entrada manual del código',
+  foto: 'Lectura de código desde una foto',
+  cantidad: 'Cantidad en la receta',
+} satisfies Record<Hoja['tipo'], string>
+
 /** 7730205033047 → "7 730205 033047" (formato de la etiqueta EAN-13). */
 const legible = (c: string) => (c.length === 13 ? `${c[0]} ${c.slice(1, 7)} ${c.slice(7)}` : c)
 
@@ -59,7 +68,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
       return
     }
     if (codigoInterno(codigo)) {
-      cambiarHoja({ tipo: 'nuevo', codigo, interno: true, aviso: 'Código interno o de peso variable. Ingresá el peso y el precio del ticket.' })
+      cambiarHoja({ tipo: 'nuevo', codigo, interno: true, aviso: 'Código interno o de peso variable.' })
       return
     }
     avisarDeteccion()
@@ -252,7 +261,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
       </>}
       {hoja && (
         <section
-          aria-label="Producto detectado"
+          aria-label={hoja.tipo === 'nuevo' && hoja.resultado ? 'Ficha nueva con datos encontrados' : nombresHoja[hoja.tipo]}
           className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-fondo px-[18px] pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-cacao"
         >
           <div className="h-[5px] w-10 self-center rounded-full bg-borde-fuerte" />

@@ -3,6 +3,7 @@ import { nuevoId } from '../data/almacen'
 import { baseDe, unidadesCompatibles, type Unidad } from '../lib/costeo'
 import { prepararFoto } from '../data/fotos'
 import { claveCodigo } from '../lib/codigo'
+import { textoPresentacion } from '../lib/presentacion'
 import type { EtiquetaProducto, ItemCatalogo, PuntoVenta } from '../lib/tipos'
 import type { ResultadoProducto } from '../escaner/buscarProducto'
 import { CamposCompra, type DatosCompra } from './FormCompra'
@@ -34,7 +35,8 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
 }) {
   const netoInicial = inicial?.contenidoNeto ?? resultado?.presentacion
   const ayudaNetoId = useId()
-  const unidadesFicha = inicial ? unidadesCompatibles(baseDe(inicial.presentacion.unidad)).join(', ') : ''
+  const unidadesFicha: Unidad[] = inicial ? unidadesCompatibles(baseDe(inicial.presentacion.unidad)) : ['g', 'kg', 'ml', 'l', 'u']
+  const netoHistorico = netoInicial && !unidadesFicha.includes(netoInicial.unidad) ? netoInicial : undefined
   const [id] = useState(nuevoId)
   const [compra, setCompra] = useState<DatosCompra | null>(null)
   const [registrarCompra, setRegistrarCompra] = useState(false)
@@ -120,15 +122,16 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
         <legend className="mb-1 text-sm">Contenido neto del envase (opcional)</legend>
         <div className="grid grid-cols-[1fr_6rem] gap-2">
           <input className={campoFicha} aria-label="Cantidad neta" aria-describedby={inicial ? ayudaNetoId : undefined}
-            name="neto" inputMode="decimal" defaultValue={netoInicial?.cantidad} placeholder="Dato no disponible" />
+            name="neto" inputMode="decimal" defaultValue={netoHistorico ? undefined : netoInicial?.cantidad} placeholder="Dato no disponible" />
           <select className={campoFicha} aria-label="Unidad del contenido neto" aria-describedby={inicial ? ayudaNetoId : undefined}
-            name="unidadNeta" defaultValue={netoInicial?.unidad ?? inicial?.presentacion.unidad ?? 'g'}>
-            {['g', 'kg', 'ml', 'l', 'u'].map((u) => <option key={u}>{u}</option>)}
+            name="unidadNeta" defaultValue={(netoHistorico ? undefined : netoInicial?.unidad) ?? inicial?.presentacion.unidad ?? 'g'}>
+            {unidadesFicha.map((u) => <option key={u}>{u}</option>)}
           </select>
         </div>
       </fieldset>
       {inicial && <p id={ayudaNetoId} className="m-0 text-sm text-tinta-media">
-        En esta ficha podés usar {unidadesFicha}. Para otra familia de unidades, cargá un producto nuevo.
+        {netoHistorico && <>Contenido neto guardado: {textoPresentacion(netoHistorico)}. </>}
+        En esta ficha podés usar {unidadesFicha.join(', ')}. Para otra familia de unidades, cargá un producto nuevo.
         {inicial.contenidoNeto && ' Si dejás la cantidad vacía, se conserva el contenido neto actual.'}
       </p>}
       <label className="grid gap-1 text-sm">Merma (%)
@@ -140,7 +143,10 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
           Registrar una compra
         </label>
         {registrarCompra
-          ? <CamposCompra precioObligatorio inicial={{ presentacion: netoInicial }} onCambio={setCompra} />
+          ? <>
+              {codigoInterno && <p className="m-0 text-sm text-tinta-media">Ingresá el peso y el precio del ticket.</p>}
+              <CamposCompra precioObligatorio inicial={{ presentacion: netoInicial }} onCambio={setCompra} />
+            </>
           : <label className="grid gap-1 text-sm">Unidad para la receta si falta el contenido neto
               <select name="unidadUso" className={campoFicha}>
                 <option value="u">Unidades (u)</option><option value="g">Peso (g)</option><option value="ml">Volumen (ml)</option>
