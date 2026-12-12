@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { abrirBase, version, type Base } from './base'
-import { altaOpcionIngrediente, altaPuntoVenta, leerCatalogos } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, leerCatalogos, resolverSugerenciaIngrediente } from './catalogos'
 import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 
 const usuario = 'local'
@@ -79,6 +79,25 @@ it('da de alta opciones independientes y conserva la precedencia de su ID al ren
   expect(await altaOpcionIngrediente(base, usuario, 'marca', 'Molino Nuevo')).toEqual(inactivo.opcionesPorId.get(primera.id))
   expect(await altaOpcionIngrediente(base, usuario, 'marca', 'Cañuelas')).toEqual(inactivo.opcionesPorId.get(primera.id))
   expect((await leerCatalogos(base)).marcas).toEqual([])
+})
+
+it('resuelve sugerencias externas sin materializarlas ni seleccionar opciones inactivas', async () => {
+  const activa = await altaOpcionIngrediente(base, usuario, 'marca', 'Molino')
+  const anterior = await altaOpcionIngrediente(base, usuario, 'categoria', 'Harinas')
+  const doc = await base.registros.findOne('categoria:' + anterior.id).exec()
+  await doc!.incrementalPatch({ contenido: JSON.stringify({ ...anterior, nombre: 'Mezclas', activa: false }) })
+  const catalogos = await leerCatalogos(base)
+  expect(await resolverSugerenciaIngrediente(catalogos, 'marca', ' MOLINO ')).toEqual(activa)
+  expect(await resolverSugerenciaIngrediente(catalogos, 'categoria', 'Harinas')).toBeUndefined()
+  expect(await resolverSugerenciaIngrediente(catalogos, 'categoria', ' mezclas ')).toBeUndefined()
+  expect(await resolverSugerenciaIngrediente(catalogos, 'categoria', ' Sin  categoría ')).toBeUndefined()
+  const nueva = await resolverSugerenciaIngrediente(catalogos, 'categoria', ' QA   Cacao ')
+  expect(nueva).toEqual({ nombre: 'QA Cacao' })
+  expect(await leerCatalogos(base)).toEqual(catalogos)
+  await insertar('catalogo:confirmada', ingrediente('confirmada', { marca: activa.nombre, marcaId: activa.id, categoria: nueva!.nombre }))
+  const confirmada = await leerCatalogos(base)
+  expect(confirmada.categorias).toEqual([{ id: confirmada.fichas[0].categoriaId, nombre: 'QA Cacao', activa: true }])
+  expect((await base.registros.find().exec()).filter(({ id }) => id.startsWith('categoria:'))).toHaveLength(1)
 })
 
 it('admite lugares históricos y exige distinción de sucursales para altas homónimas', async () => {

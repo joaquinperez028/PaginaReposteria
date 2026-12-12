@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useDatos } from '../data/almacen'
+import { nombresIngrediente } from '../data/catalogos'
 import { BarraInferior } from '../components/BarraInferior'
 import { Miniatura } from '../components/comunes'
 import { IconoBuscar } from '../components/Iconos'
@@ -15,14 +16,12 @@ export function ListaIngredientes() {
   const filtroMarca = catalogos.marcas.some(({ id }) => id === marcaId) ? marcaId : ''
   const filas = useMemo(() => {
     const fotos = new Map(catalogo.map(({ id, foto }) => [id, foto]))
-    const nombreOpcion = (id?: string) => id ? catalogos.opcionesPorId.get(id)?.nombre : undefined
     return catalogos.fichas
       .filter((item) => !filtroMarca || (item.tipo === 'ingrediente' && item.marcaId === filtroMarca))
       .map((item) => ({
         ...item,
         foto: fotos.get(item.id),
-        marca: nombreOpcion(item.marcaId) ?? item.marca?.trim(),
-        categoria: nombreOpcion(item.categoriaId) ?? (item.categoria?.trim() || 'Sin categoría'),
+        ...nombresIngrediente(item, catalogos.opcionesPorId),
       }))
       .filter((i) => coincideProducto(i, q))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))

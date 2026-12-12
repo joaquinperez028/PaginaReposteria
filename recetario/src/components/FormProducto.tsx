@@ -13,6 +13,7 @@ import { Miniatura } from './comunes'
 export const campoFicha = 'min-h-11 w-full min-w-0 rounded-xl border border-borde-fuerte bg-tarjeta px-3 py-2 text-base text-cacao focus-visible:outline-2 focus-visible:outline-frutilla'
 
 type SeleccionCatalogo = { id?: string; nombre: string }
+export type SugerenciasProducto = { marca?: SeleccionCatalogo; categoria?: SeleccionCatalogo }
 
 function SelectorCatalogo({ etiqueta, ausencia, opciones, seleccion, alCambiar, alCrear, ocupado }: {
   etiqueta: string
@@ -55,6 +56,7 @@ function SelectorCatalogo({ etiqueta, ausencia, opciones, seleccion, alCambiar, 
       </select>
     </label>
     {agregando ? <>
+      <p className="m-0 text-sm text-tinta-media">Al guardarla, queda disponible para otros productos aunque canceles esta ficha.</p>
       <label className="grid gap-1 text-sm">Nueva {etiqueta.toLocaleLowerCase('es-UY')}
         <input className={campoFicha} value={nombre} onChange={(e) => setNombre(e.target.value)}
           onKeyDown={(e) => {
@@ -91,9 +93,10 @@ export function Etiqueta({ etiqueta }: { etiqueta?: EtiquetaProducto }) {
   </div>
 }
 
-export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso, textoBoton, alGuardar, alCancelar }: {
+export function FormProducto({ inicial, resultado, sugerencias, codigo, codigoInterno, aviso, textoBoton, alGuardar, alCancelar }: {
   inicial?: ItemCatalogo
   resultado?: ResultadoProducto
+  sugerencias?: SugerenciasProducto
   codigo?: string
   codigoInterno?: string
   aviso?: string
@@ -106,14 +109,16 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
   const marcaIdInicial = inicial?.marcaId ?? fichaResuelta?.marcaId
   const categoriaIdInicial = inicial?.categoriaId ?? fichaResuelta?.categoriaId
   const [marca, setMarca] = useState<SeleccionCatalogo | undefined>(() => {
-    const nombre = inicial?.marca ?? resultado?.marca?.trim()
+    if (!inicial) return sugerencias?.marca
+    const nombre = inicial.marca
     return marcaIdInicial || nombre?.trim() ? { id: marcaIdInicial, nombre: nombre ?? 'Marca guardada' } : undefined
   })
   const [categoria, setCategoria] = useState<SeleccionCatalogo | undefined>(() => {
-    const nombre = inicial?.categoria ?? resultado?.categoria?.trim()
-    const normalizado = nombre?.trim().replace(/\s+/gu, ' ').normalize('NFC').toLocaleLowerCase('es-UY')
-    const ausente = !normalizado || normalizado === 'sin categoría'
-    return categoriaIdInicial || !ausente ? { id: categoriaIdInicial, nombre: nombre ?? 'Categoría guardada' } : undefined
+    if (!inicial) return sugerencias?.categoria
+    if (categoriaIdInicial || (inicial.tipo === 'insumo' && inicial.categoria)) {
+      return { id: categoriaIdInicial, nombre: inicial.categoria || 'Categoría guardada' }
+    }
+    return undefined
   })
   const [creandoOpcion, setCreandoOpcion] = useState(false)
 
@@ -181,8 +186,6 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
       setError('')
       setProcesando(true)
       try {
-        const marcaGuardada = marca && (marca.id || inicial ? marca : await altaOpcion('marca', marca.nombre))
-        const categoriaGuardada = categoria && (categoria.id || inicial ? categoria : await altaOpcion('categoria', categoria.nombre))
         await alGuardar({
           id: codigo ? `gtin-${claveCodigo(codigo)}` : id, tipo: 'ingrediente', codigo,
           tono: '#EDE2CB', usos: [],
@@ -190,12 +193,12 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
           presentacionProvisional: !inicial && !compraReal && !contenidoNeto ? true : undefined,
           ...inicial,
           nombre,
-          marca: marcaGuardada?.nombre,
-          marcaId: marcaGuardada?.id,
+          marca: marca?.nombre,
+          marcaId: marca?.id,
           variante: leer('variante') || undefined,
           codigoInterno: leer('codigoInterno') || undefined,
-          categoria: categoriaGuardada?.nombre ?? 'Sin categoría',
-          categoriaId: categoriaGuardada?.id,
+          categoria: categoria?.nombre ?? 'Sin categoría',
+          categoriaId: categoria?.id,
           presentacion,
           contenidoNeto,
           merma: merma / 100,

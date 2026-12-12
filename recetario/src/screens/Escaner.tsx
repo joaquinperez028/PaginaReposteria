@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { nuevoId, useDatos } from '../data/almacen'
+import { resolverSugerenciaIngrediente } from '../data/catalogos'
 import { Miniatura } from '../components/comunes'
 import { FormCantidad } from '../components/FormCantidad'
 import { IconoCamara, IconoCambiarCamara, IconoCerrar, IconoCheck, IconoLinterna, IconoTeclado } from '../components/Iconos'
 import { avisarDeteccion, leerDeImagen, useLectorCodigos } from '../escaner/lector'
 import { buscarProductoEnFuentes, type ConsultaProducto, type ResultadoProducto } from '../escaner/buscarProducto'
-import { FormProducto } from '../components/FormProducto'
+import { FormProducto, type SugerenciasProducto } from '../components/FormProducto'
 import { claveCodigo, codigoInterno, codigoNormalizado } from '../lib/codigo'
 import type { Unidad } from '../lib/costeo'
 import { textoPresentacion } from '../lib/presentacion'
@@ -16,7 +17,7 @@ import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 type Hoja =
   | { tipo: 'catalogo'; codigo: string; item: ItemCatalogo }
   | { tipo: 'buscando'; codigo: string }
-  | { tipo: 'nuevo'; codigo: string; resultado?: ResultadoProducto; aviso?: string; interno?: boolean }
+  | { tipo: 'nuevo'; codigo: string; resultado?: ResultadoProducto; sugerencias?: SugerenciasProducto; aviso?: string; interno?: boolean }
   | { tipo: 'manual' | 'foto' }
   | { tipo: 'cantidad'; codigo: string; item: ItemCatalogo; punto?: PuntoVenta; altaId: string }
 
@@ -33,7 +34,7 @@ const nombresHoja = {
 const legible = (c: string) => (c.length === 13 ? `${c[0]} ${c.slice(1, 7)} ${c.slice(7)}` : c)
 
 export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string; demo?: string; manual?: boolean }) {
-  const { recetas, catalogo, despachar } = useDatos()
+  const { recetas, catalogo, catalogos, despachar } = useDatos()
   const receta = recetas.find((r) => r.id === recetaId)
   const [hoja, setHoja] = useState<Hoja | null>(manual ? { tipo: 'nuevo', codigo: '' } : null)
   const [rafaga, setRafaga] = useState(true)
@@ -79,8 +80,13 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
     const { estado, resultados } = await buscarProductoEnFuentes(codigo, control.signal)
       .finally(() => window.clearTimeout(tiempoMaximo))
     if (consultaRef.current !== control) return
-    consultaRef.current = null
     const resultado = resultados[0]
+    const [marca, categoria] = await Promise.all([
+      resolverSugerenciaIngrediente(catalogos, 'marca', resultado?.marca),
+      resolverSugerenciaIngrediente(catalogos, 'categoria', resultado?.categoria),
+    ])
+    if (consultaRef.current !== control) return
+    consultaRef.current = null
     const avisos: Record<ConsultaProducto['estado'], string> = {
       encontrado: resultado?.nombre
         ? `Encontrado en ${resultado.fuenteNombre}. Revisá los datos del envase.`
@@ -89,8 +95,8 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
       'sin-conexion': 'Sin conexión. Podés guardarlo a mano y reutilizarlo sin internet.',
       indisponible: 'La búsqueda está temporalmente indisponible. Podés cargarlo a mano.',
     }
-    cambiarHoja({ tipo: 'nuevo', codigo, resultado, aviso: avisos[estado] })
-  }, [catalogo, cambiarHoja])
+    cambiarHoja({ tipo: 'nuevo', codigo, resultado, sugerencias: { marca, categoria }, aviso: avisos[estado] })
+  }, [catalogo, catalogos, cambiarHoja])
 
   const { videoRef, estado, linterna, alternarLinterna, cambiarCamara, variasCamaras } = useLectorCodigos(manejarCodigo, hoja !== null, !manual)
 
@@ -290,7 +296,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
                 <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Volver al escáner</button>
               </>}
               {hoja.tipo === 'nuevo' && (
-                <FormProducto key={hoja.codigo} resultado={hoja.resultado} aviso={hoja.aviso}
+                <FormProducto key={hoja.codigo} resultado={hoja.resultado} sugerencias={hoja.sugerencias} aviso={hoja.aviso}
                   codigo={hoja.interno ? undefined : hoja.codigo || undefined}
                   codigoInterno={hoja.interno ? hoja.codigo : undefined}
                   textoBoton={receta ? 'Siguiente' : 'Guardar en el catálogo'}
