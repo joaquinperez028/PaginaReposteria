@@ -9,6 +9,7 @@ import type { EtiquetaProducto, ItemCatalogo, PuntoVenta } from '../lib/tipos'
 import type { ResultadoProducto } from '../escaner/buscarProducto'
 import { CamposCompra, type DatosCompra } from './FormCompra'
 import { Miniatura } from './comunes'
+import { SelectorFoto } from './SelectorFoto'
 
 export const campoFicha = 'min-h-11 w-full min-w-0 rounded-xl border border-borde-fuerte bg-tarjeta px-3 py-2 text-base text-cacao focus-visible:outline-2 focus-visible:outline-frutilla'
 
@@ -266,14 +267,12 @@ export function FormProducto({ inicial, resultado, sugerencias, codigo, codigoIn
       <div className="flex items-center gap-3">
         {foto && <Miniatura nombre="Foto del producto" tono="#EDE2CB" foto={foto} className="size-16 shrink-0 rounded-xl" />}
         <div className="grid min-w-0 flex-1 gap-1 text-sm">
-          <label>Foto del producto<input type="file" accept="image/*" disabled={procesando} className="block w-full text-sm" onChange={async (e) => {
-            const archivo = e.target.files?.[0]
-            if (!archivo) return
+          <SelectorFoto deshabilitado={procesando} alElegir={async (archivo) => {
             setProcesando(true)
             try { setFoto(await prepararFoto(archivo)); setFotoEditada(true); setCreditoFoto(undefined); setError('') }
             catch { setError('No se pudo leer la foto.') }
             finally { setProcesando(false) }
-          }} /></label>
+          }} />
           {(foto || (inicial?.fotoId && !fotoEditada)) && <button type="button" disabled={procesando} onClick={() => { setFoto(undefined); setFotoEditada(true); setCreditoFoto(undefined); setError('') }} className="w-fit text-frutilla underline">Quitar foto</button>}
           {creditoFoto && <span className="text-tinta-suave">Foto: {creditoFoto} · CC BY-SA</span>}
         </div>
