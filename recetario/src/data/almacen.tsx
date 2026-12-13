@@ -7,7 +7,7 @@ import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
 import { guardarFoto, type FotoLote } from './fotos'
 import { Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
-import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Punto_Venta, proyectarCatalogos, type TipoOpcion } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -75,6 +75,10 @@ export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLot
 }
 
 export async function aplicar(base: Base, usuario: string, accion: Accion) {
+  if (accion.tipo === 'agregarItem' || accion.tipo === 'editarItem') {
+    const item = await validarAsignacionesIngrediente(base, accion.item, accion.tipo === 'editarItem')
+    accion = { ...accion, item }
+  }
   async function cambiar<T>(id: string, editar: (dato: T) => T) {
     const doc = await base.registros.findOne(id).exec()
     if (!doc) throw new Error('El registro ya no está disponible.')
@@ -167,7 +171,7 @@ interface Datos {
   config: Configuracion
   guardarPunto: (punto: PuntoVenta, editar: boolean) => Promise<PuntoVenta>
   guardarLoteFoto: (foto: FotoLote, filas: readonly FilaFotoLote[]) => Promise<ResultadoFilaFotoLote[]>
-  despachar: (accion: Accion) => Promise<boolean>
+  despachar: (accion: Accion, alRechazarOpcion?: (error: Error_Opcion_Ingrediente) => void) => Promise<boolean>
 }
 
 const Contexto = createContext<Datos | null>(null)
@@ -223,14 +227,20 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
       ? editarPuntoVenta(base, usuario, punto)
       : altaPuntoVenta(base, usuario, punto),
     guardarLoteFoto: (foto, filas) => guardarLoteFoto(base, usuario, foto, filas),
-    async despachar(accion) {
+    async despachar(accion, alRechazarOpcion) {
       try {
         await aplicar(base, usuario, accion)
         setError('')
         return true
       } catch (causa) {
+        if (causa instanceof Error_Opcion_Ingrediente && alRechazarOpcion) {
+          setError('')
+          alRechazarOpcion(causa)
+          return false
+        }
         const mensaje = causa instanceof Error ? causa.message : ''
-        setError(causa instanceof Error_Envase || causa instanceof Error_Punto_Venta || mensaje === 'Ese código ya está en el catálogo.'
+        setError(causa instanceof Error_Envase || causa instanceof Error_Punto_Venta
+          || causa instanceof Error_Opcion_Ingrediente || mensaje === 'Ese código ya está en el catálogo.'
           ? mensaje
           : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
         return false

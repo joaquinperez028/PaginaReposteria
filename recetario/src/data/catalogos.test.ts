@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { abrirBase, version, type Base } from './base'
-import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, leerCatalogos, resolverSugerenciaIngrediente } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, leerCatalogos, resolverSugerenciaIngrediente, validarAsignacionesIngrediente } from './catalogos'
 import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 
 const usuario = 'local'
@@ -98,6 +98,28 @@ it('resuelve sugerencias externas sin materializarlas ni seleccionar opciones in
   const confirmada = await leerCatalogos(base)
   expect(confirmada.categorias).toEqual([{ id: confirmada.fichas[0].categoriaId, nombre: 'QA Cacao', activa: true }])
   expect((await base.registros.find().exec()).filter(({ id }) => id.startsWith('categoria:'))).toHaveLength(1)
+})
+
+it('rechaza asignaciones nuevas contra el estado local vigente y conserva las históricas sin cambios', async () => {
+  const marca = await altaOpcionIngrediente(base, usuario, 'marca', 'Cañuelas')
+  const categoria = await altaOpcionIngrediente(base, usuario, 'categoria', 'Harinas')
+  const anterior = ingrediente('historica', { categoriaId: categoria.id })
+  await insertar('catalogo:historica', anterior)
+  const borrador = ingrediente('nueva', { marcaId: marca.id })
+  await expect(validarAsignacionesIngrediente(base, borrador, false)).resolves.toEqual(borrador)
+  for (const [tipo, opcion] of [['marca', marca], ['categoria', categoria]] as const) {
+    const doc = await base.registros.findOne(`${tipo}:${opcion.id}`).exec()
+    await doc!.incrementalPatch({ contenido: JSON.stringify({ ...opcion, activa: false }) })
+  }
+  await expect(validarAsignacionesIngrediente(base, borrador, false)).rejects.toMatchObject({ tipo: 'marca' })
+  await expect(validarAsignacionesIngrediente(base, { ...borrador, marcaId: undefined, marca: undefined }, false))
+    .rejects.toMatchObject({ tipo: 'categoria' })
+  const salto = { ...borrador, marca: undefined, marcaId: undefined, categoria: 'Sin categoría' }
+  await expect(validarAsignacionesIngrediente(base, salto, false)).resolves.toEqual(salto)
+  await expect(validarAsignacionesIngrediente(base, { ...anterior, marcaId: marca.id, nombre: 'Editada' }, true))
+    .resolves.toEqual({ ...anterior, nombre: 'Editada' })
+  await expect(validarAsignacionesIngrediente(base, { ...anterior, marcaId: 'ausente' }, true))
+    .rejects.toMatchObject({ tipo: 'marca' })
 })
 
 it('admite lugares históricos y exige distinción de sucursales para altas homónimas', async () => {
