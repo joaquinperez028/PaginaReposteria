@@ -5,10 +5,9 @@ import { claveCodigo } from '../lib/codigo'
 import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
-import {
-  altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta,
-  proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion,
-} from './catalogos'
+import { guardarFoto, type FotoLote } from './fotos'
+import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
+import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -43,13 +42,62 @@ function baseDelUsuario(usuario: string) {
   return apertura
 }
 
-async function aplicar(base: Base, usuario: string, accion: Accion) {
+async function crear(base: Base, usuario: string, id: string, dato: object) {
+  await base.registros.insert({ id, contenido: JSON.stringify(dato), creado_por: usuario, ...version(usuario) })
+}
+
+async function crearFicha(base: Base, usuario: string, fichaId: string, preparar: () => Promise<ItemCatalogo>) {
+  const id = `catalogo:${fichaId}`
+  if (await base.registros.findOne(id).exec()) return
+  const item = await preparar()
+  try { await crear(base, usuario, id, item) }
+  catch (error) { if (!await base.registros.findOne(id).exec()) throw error }
+}
+
+export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLote, filas: readonly FilaFotoLote[]) {
+  const resultados: ResultadoFilaFotoLote[] = []
+  let persistenciaFoto: Promise<string> | undefined
+
+  async function confirmarExistente(doc: Registro, ficha: ItemCatalogo) {
+    const guardada = await base.fotos.findOne(foto.id).exec()
+    if (!coincideAltaFoto(JSON.parse(doc.contenido) as ItemCatalogo, ficha) || guardada?.datos !== foto.datos) {
+      throw new Error_Fila_Foto('Ya existe una ficha distinta para esta fila. Revisá la ficha guardada o creá una fila nueva.')
+    }
+  }
+
+  for (const fila of filas) {
+    try {
+      const ficha = { ...fichaDeFila(fila), fotoId: foto.id }
+      const id = `catalogo:${fila.id}`
+      const existente = await base.registros.findOne(id).exec()
+      if (existente) {
+        await confirmarExistente(existente, ficha)
+      } else {
+        const validada = await validarAsignacionesIngrediente(base, ficha, false)
+        persistenciaFoto ??= guardarFoto(base, foto.datos, foto.id)
+        await persistenciaFoto
+        try {
+          await crear(base, usuario, id, validada)
+        } catch (error) {
+          const guardada = await base.registros.findOne(id).exec()
+          if (!guardada) throw error
+          await confirmarExistente(guardada, validada)
+        }
+      }
+      resultados.push({ id: fila.id, estado: 'guardada' })
+    } catch (error) {
+      resultados.push({ id: fila.id, estado: 'fallida', mensaje: error instanceof Error_Fila_Foto || error instanceof Error_Opcion_Ingrediente
+        ? error.message
+        : 'No se pudo guardar en el dispositivo. Volvé a intentar.' })
+    }
+  }
+  return resultados
+}
+
+export async function aplicar(base: Base, usuario: string, accion: Accion) {
   if (accion.tipo === 'agregarItem' || accion.tipo === 'editarItem') {
     const item = await validarAsignacionesIngrediente(base, accion.item, accion.tipo === 'editarItem')
     accion = { ...accion, item }
-  }
-  async function crear(id: string, dato: object) {
-    await base.registros.insert({ id, contenido: JSON.stringify(dato), creado_por: usuario, ...version(usuario) })
   }
   async function cambiar<T>(id: string, editar: (dato: T) => T) {
     const doc = await base.registros.findOne(id).exec()
@@ -58,11 +106,6 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
       ...actual, ...version(usuario, actual.editado),
       contenido: JSON.stringify(editar(JSON.parse(actual.contenido) as T)),
     }))
-  }
-  async function guardarFoto(datos: string) {
-    const id = nuevoId()
-    await base.fotos.insert({ id, datos, subida: false })
-    return id
   }
   async function agregarLinea(recetaId: string, linea: LineaReceta) {
     await cambiar<Receta>(`receta:${recetaId}`, (receta) =>
@@ -88,11 +131,9 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
           claveCodigo((JSON.parse(doc.contenido) as ItemCatalogo).codigo) === clave)
         if (otro) throw new Error('Ese código ya está en el catálogo.')
       }
-      if (!await base.registros.findOne(id).exec()) {
-        const fotoId = foto ? await guardarFoto(foto) : undefined
-        try { await crear(id, { ...item, fotoId }) }
-        catch (error) { if (!await base.registros.findOne(id).exec()) throw error }
-      }
+      await crearFicha(base, usuario, item.id, async () => ({
+        ...item, fotoId: foto ? await guardarFoto(base, foto) : undefined,
+      }))
       if (accion.uso) await agregarLinea(accion.uso.recetaId, accion.uso.linea)
       break
     }
@@ -102,7 +143,7 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
         presentacion: _presentacion, presentacionProvisional, contenidoNeto, contenidoNetoSinAsociar: _sinAsociar,
         ...campos
       } = accion.item
-      const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
+      const fotoId = accion.foto ? await guardarFoto(base, accion.foto) : undefined
       const tieneLineas = Boolean(accion.editarEnvase && presentacionProvisional && contenidoNeto) &&
         (await base.registros.find().exec()).some((doc) => doc.id.startsWith('receta:') &&
           (JSON.parse(doc.contenido) as Receta).lineas.some((linea) => linea.itemId === campos.id))
@@ -123,10 +164,10 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
     case 'guardarReceta': {
       const { foto: _foto, fotoId: _fotoId, lineas, precioVenta, ...campos } = accion.receta
       const id = `receta:${campos.id}`
-      const fotoId = accion.foto ? await guardarFoto(accion.foto) : undefined
+      const fotoId = accion.foto ? await guardarFoto(base, accion.foto) : undefined
       const fotoActualizada = accion.foto === undefined ? {} : { fotoId, foto: undefined }
       if (!await base.registros.findOne(id).exec()) {
-        await crear(id, { ...campos, lineas, precioVenta, ...fotoActualizada })
+        await crear(base, usuario, id, { ...campos, lineas, precioVenta, ...fotoActualizada })
       } else {
         await cambiar<Receta>(id, (receta) => ({
           ...receta, ...campos, ...fotoActualizada,
@@ -149,6 +190,7 @@ interface Datos {
   equipos: Equipo[]
   config: Configuracion
   guardarPunto: (punto: PuntoVenta, editar: boolean) => Promise<PuntoVenta>
+  guardarLoteFoto: (foto: FotoLote, filas: readonly FilaFotoLote[]) => Promise<ResultadoFilaFotoLote[]>
   despachar: (accion: Accion, alRechazarOpcion?: (error: Error_Opcion_Ingrediente) => void) => Promise<boolean>
 }
 
@@ -204,6 +246,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     guardarPunto: (punto, editar) => editar
       ? editarPuntoVenta(base, usuario, punto)
       : altaPuntoVenta(base, usuario, punto),
+    guardarLoteFoto: (foto, filas) => guardarLoteFoto(base, usuario, foto, filas),
     async despachar(accion, alRechazarOpcion) {
       try {
         await aplicar(base, usuario, accion)
