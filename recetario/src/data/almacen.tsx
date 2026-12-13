@@ -5,7 +5,7 @@ import { claveCodigo } from '../lib/codigo'
 import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
-import { altaPuntoVenta, editarPuntoVenta, Error_Punto_Venta } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Punto_Venta, proyectarCatalogos, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -134,6 +134,8 @@ async function aplicar(base: Base, usuario: string, accion: Accion) {
 
 interface Datos {
   base: Base
+  catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>
+  altaOpcion: (tipo: TipoOpcion, nombre: string) => ReturnType<typeof altaOpcionIngrediente>
   recetas: Receta[]
   catalogo: ItemCatalogo[]
   puntos: PuntoVenta[]
@@ -147,17 +149,28 @@ const Contexto = createContext<Datos | null>(null)
 
 export function ProveedorDatos({ usuario, children }: { usuario: string; children: ReactNode }) {
   const [base, setBase] = useState<Base>()
-  const [registros, setRegistros] = useState<readonly Registro[]>()
+  const [lectura, setLectura] = useState<{
+    registros: readonly Registro[]
+    catalogos: Datos['catalogos']
+  }>()
   const [fotos, setFotos] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
 
   useEffect(() => {
     let vigente = true
+    let revision = 0
     const subs: Array<{ unsubscribe: () => void }> = []
     void baseDelUsuario(usuario).then((base) => {
       if (!vigente) return
       setBase(base)
-      subs.push(base.registros.find().$.subscribe((docs) => setRegistros(docs)))
+      subs.push(base.registros.find().$.subscribe((registros) => {
+        const actual = ++revision
+        void proyectarCatalogos(registros).then((catalogos) => {
+          if (vigente && actual === revision) setLectura({ registros, catalogos })
+        }).catch(() => {
+          if (vigente && actual === revision) setError('No se pudo leer el catálogo del dispositivo.')
+        })
+      }))
       subs.push(base.fotos.find().$.subscribe((docs) =>
         setFotos(Object.fromEntries(docs.map((doc) => [doc.id, doc.datos])))))
     }).catch(() => {
@@ -169,12 +182,14 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     }
   }, [usuario])
 
-  if (!base || !registros) return <p className="p-5" role="status">{error || 'Abriendo el recetario…'}</p>
+  if (!base || !lectura) return <p className="p-5" role="status">{error || 'Abriendo el recetario…'}</p>
+  const { registros, catalogos } = lectura
   function leer<T>(tipo: string): T[] {
-    return registros!.filter((doc) => doc.id.startsWith(`${tipo}:`)).map((doc) => JSON.parse(doc.contenido) as T)
+    return registros.filter((doc) => doc.id.startsWith(`${tipo}:`)).map((doc) => JSON.parse(doc.contenido) as T)
   }
   const datos: Datos = {
-    base, config,
+    base, config, catalogos,
+    altaOpcion: (tipo, nombre) => altaOpcionIngrediente(base, usuario, tipo, nombre),
     recetas: leer<Receta>('receta').map((receta) => ({ ...receta, foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
     puntos: leer<PuntoVenta>('punto'),

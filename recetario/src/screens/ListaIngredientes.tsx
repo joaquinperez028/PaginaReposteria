@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useDatos } from '../data/almacen'
+import { nombresIngrediente } from '../data/catalogos'
 import { BarraInferior } from '../components/BarraInferior'
 import { Miniatura } from '../components/comunes'
 import { IconoBuscar } from '../components/Iconos'
@@ -9,13 +10,22 @@ import { textoPresentacion } from '../lib/presentacion'
 import { coincideProducto } from '../lib/catalogo'
 
 export function ListaIngredientes() {
-  const { catalogo, config } = useDatos()
+  const { catalogo, catalogos, config } = useDatos()
   const [q, setQ] = useState('')
+  const [marcaId, setMarcaId] = useState('')
+  const filtroMarca = catalogos.marcas.some(({ id }) => id === marcaId) ? marcaId : ''
   const filas = useMemo(() => {
-    return catalogo
+    const fotos = new Map(catalogo.map(({ id, foto }) => [id, foto]))
+    return catalogos.fichas
+      .filter((item) => !filtroMarca || (item.tipo === 'ingrediente' && item.marcaId === filtroMarca))
+      .map((item) => ({
+        ...item,
+        foto: fotos.get(item.id),
+        ...nombresIngrediente(item, catalogos.opcionesPorId),
+      }))
       .filter((i) => coincideProducto(i, q))
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
-  }, [catalogo, q])
+  }, [catalogo, catalogos, filtroMarca, q])
 
   return (
     <div className="flex min-h-dvh flex-col pb-28">
@@ -29,8 +39,16 @@ export function ListaIngredientes() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Nombre, marca o código"
-            className="flex-1 bg-transparent text-base text-cacao outline-none placeholder:text-tinta-suave"
+            className="min-w-0 flex-1 bg-transparent text-base text-cacao outline-none placeholder:text-tinta-suave"
           />
+        </label>
+        <label className="grid gap-1 text-sm">
+          Filtrar por marca
+          <select value={filtroMarca} onChange={(e) => setMarcaId(e.target.value)}
+            className="min-h-11 w-full min-w-0 rounded-xl border border-borde-fuerte bg-tarjeta px-3 py-2 text-base text-cacao focus-visible:outline-2 focus-visible:outline-frutilla">
+            <option value="">Todas las marcas</option>
+            {catalogos.marcas.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+          </select>
         </label>
         <a className="flex min-h-11 items-center justify-center rounded-xl border border-borde-fuerte bg-tarjeta font-semibold no-underline" href="#/escanear?manual=1">Cargar producto sin código</a>
       </header>
@@ -38,12 +56,14 @@ export function ListaIngredientes() {
         {filas.map((item) => {
           const p = precioParaCosteo(item)
           const viejo = p ? diasDesde(p.fecha) > config.diasPrecioViejo : false
+          const descripcion = [item.marca, item.variante?.trim()].filter(Boolean).join(' · ')
           return (
             <li key={item.id}>
               <a href={`#/ingrediente/${item.id}`} className="flex items-center gap-3 rounded-2xl border border-borde bg-tarjeta p-2.5 text-cacao no-underline">
                 <Miniatura nombre={item.nombre} tono={item.tono} foto={item.foto} className="size-12 shrink-0 rounded-xl text-xl" />
-                <span className="flex flex-1 flex-col">
+                <span className="flex min-w-0 flex-1 flex-col break-words">
                   <span className="font-medium">{item.nombre}</span>
+                  {descripcion && <span className="text-sm text-tinta-media">{descripcion}</span>}
                   <span className="text-[13px] text-tinta-suave">{item.tipo === 'insumo' ? 'Insumo' : item.categoria}</span>
                 </span>
                 <span className={`numeros text-right text-[15px] ${viejo ? 'text-aviso' : ''}`}>
@@ -61,6 +81,7 @@ export function ListaIngredientes() {
           )
         })}
       </ul>
+      {!filas.length && <p className="px-5 text-sm text-tinta-media" role="status">No hay resultados.</p>}
       <BarraInferior activa="ingredientes" />
     </div>
   )

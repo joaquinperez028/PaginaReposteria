@@ -83,7 +83,29 @@ export async function proyectarCatalogos(registros: readonly Registro[]) {
     marcas: activas(marcas.porId),
     categorias: activas(categorias.porId),
     opcionesPorId: new Map([...marcas.porId, ...categorias.porId]),
+    opcionesPorNombre: { marca: marcas.porNombre, categoria: categorias.porNombre },
     puntos: leer<PuntoVenta>(registros, 'punto'),
+  }
+}
+
+export async function resolverSugerenciaIngrediente(
+  catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>,
+  tipo: TipoOpcion,
+  texto?: string,
+): Promise<{ id?: string; nombre: string } | undefined> {
+  const normalizado = claveOpcion(tipo, texto)
+  if (!normalizado) return undefined
+  const opcion = catalogos.opcionesPorId.get(await idOpcion(tipo, normalizado))
+    ?? catalogos.opcionesPorNombre[tipo].get(normalizado)
+  if (opcion) return opcion.activa ? opcion : undefined
+  return { nombre: limpiar(texto) }
+}
+
+export function nombresIngrediente(ficha: ItemCatalogo, opciones: ReadonlyMap<string, OpcionIngrediente>) {
+  const nombre = (id?: string) => id ? opciones.get(id)?.nombre : undefined
+  return {
+    marca: nombre(ficha.marcaId) ?? ficha.marca?.trim(),
+    categoria: nombre(ficha.categoriaId) ?? (ficha.categoria?.trim() || 'Sin categoría'),
   }
 }
 

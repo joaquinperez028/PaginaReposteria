@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
-import { nuevoId } from '../data/almacen'
+import { nuevoId, useDatos } from '../data/almacen'
+import type { OpcionIngrediente, TipoOpcion } from '../data/catalogos'
 import { baseDe, unidadesCompatibles, type Unidad } from '../lib/costeo'
 import { prepararFoto } from '../data/fotos'
 import { claveCodigo } from '../lib/codigo'
@@ -10,6 +11,75 @@ import { CamposCompra, type DatosCompra } from './FormCompra'
 import { Miniatura } from './comunes'
 
 export const campoFicha = 'min-h-11 w-full min-w-0 rounded-xl border border-borde-fuerte bg-tarjeta px-3 py-2 text-base text-cacao focus-visible:outline-2 focus-visible:outline-frutilla'
+
+type SeleccionCatalogo = { id?: string; nombre: string }
+export type SugerenciasProducto = { marca?: SeleccionCatalogo; categoria?: SeleccionCatalogo }
+
+function SelectorCatalogo({ etiqueta, ausencia, opciones, seleccion, alCambiar, alCrear, ocupado }: {
+  etiqueta: string
+  ausencia: string
+  opciones: OpcionIngrediente[]
+  seleccion?: SeleccionCatalogo
+  alCambiar: (opcion?: SeleccionCatalogo) => void
+  alCrear: (nombre: string) => Promise<OpcionIngrediente>
+  ocupado: boolean
+}) {
+  const [agregando, setAgregando] = useState(false)
+  const [nombre, setNombre] = useState('')
+  const [error, setError] = useState('')
+  const valor = seleccion ? seleccion.id ?? 'sugerida' : ''
+
+  async function agregar() {
+    if (!nombre.trim() || ocupado) return
+    setError('')
+    try {
+      const opcion = await alCrear(nombre)
+      if (!opcion.activa) {
+        setError('Esa opción ya existe y está inactiva.')
+        return
+      }
+      alCambiar(opcion)
+      setNombre('')
+      setAgregando(false)
+    } catch (causa) {
+      setError(causa instanceof Error ? causa.message : 'No se pudo agregar la opción. Volvé a intentar.')
+    }
+  }
+
+  return <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0" disabled={ocupado}>
+    <label className="grid gap-1 text-sm">
+      {etiqueta}
+      <select className={campoFicha} value={valor} onChange={(e) => alCambiar(opciones.find(({ id }) => id === e.target.value))}>
+        <option value="">{ausencia}</option>
+        {seleccion && !opciones.some(({ id }) => id === valor) && <option value={valor}>{seleccion.nombre}</option>}
+        {opciones.map(({ id, nombre }) => <option key={id} value={id}>{nombre}</option>)}
+      </select>
+    </label>
+    {agregando ? <>
+      <p className="m-0 text-sm text-tinta-media">Al guardarla, queda disponible para otros productos aunque canceles esta ficha.</p>
+      <label className="grid gap-1 text-sm">Nueva {etiqueta.toLocaleLowerCase('es-UY')}
+        <input className={campoFicha} value={nombre} onChange={(e) => setNombre(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void agregar()
+            }
+          }} />
+      </label>
+      <div className="flex flex-wrap gap-2 text-sm">
+        <button type="button" className="min-h-11 rounded-xl border border-borde-fuerte px-3 font-semibold text-frutilla disabled:opacity-45"
+          disabled={!nombre.trim()} onClick={() => void agregar()}>Guardar {etiqueta.toLocaleLowerCase('es-UY')}</button>
+        <button type="button" className="min-h-11 px-3 underline" onClick={() => {
+          setAgregando(false)
+          setNombre('')
+          setError('')
+        }}>Cancelar alta</button>
+      </div>
+      {error && <p className="m-0 text-sm text-aviso" role="alert">{error}</p>}
+    </> : <button type="button" className="min-h-11 w-fit text-sm font-semibold text-frutilla underline"
+      onClick={() => setAgregando(true)}>Agregar {etiqueta.toLocaleLowerCase('es-UY')}</button>}
+  </fieldset>
+}
 
 export function Etiqueta({ etiqueta }: { etiqueta?: EtiquetaProducto }) {
   return <div className="flex flex-col gap-2 rounded-xl border border-borde bg-tarjeta p-3 text-sm">
@@ -23,9 +93,10 @@ export function Etiqueta({ etiqueta }: { etiqueta?: EtiquetaProducto }) {
   </div>
 }
 
-export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso, textoBoton, alGuardar, alCancelar }: {
+export function FormProducto({ inicial, resultado, sugerencias, codigo, codigoInterno, aviso, textoBoton, alGuardar, alCancelar }: {
   inicial?: ItemCatalogo
   resultado?: ResultadoProducto
+  sugerencias?: SugerenciasProducto
   codigo?: string
   codigoInterno?: string
   aviso?: string
@@ -33,6 +104,37 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
   alGuardar: (item: ItemCatalogo, punto?: PuntoVenta, foto?: string | null) => void | Promise<void>
   alCancelar: () => void
 }) {
+  const { catalogos, altaOpcion } = useDatos()
+  const fichaResuelta = catalogos.fichas.find(({ id }) => id === inicial?.id)
+  const marcaIdInicial = inicial?.marcaId ?? fichaResuelta?.marcaId
+  const categoriaIdInicial = inicial?.categoriaId ?? fichaResuelta?.categoriaId
+  const [marca, setMarca] = useState<SeleccionCatalogo | undefined>(() => {
+    if (!inicial) return sugerencias?.marca
+    const nombre = inicial.marca
+    return marcaIdInicial || nombre?.trim() ? { id: marcaIdInicial, nombre: nombre ?? 'Marca guardada' } : undefined
+  })
+  const [categoria, setCategoria] = useState<SeleccionCatalogo | undefined>(() => {
+    if (!inicial) return sugerencias?.categoria
+    if (categoriaIdInicial || (inicial.tipo === 'insumo' && inicial.categoria)) {
+      return { id: categoriaIdInicial, nombre: inicial.categoria || 'Categoría guardada' }
+    }
+    return undefined
+  })
+  const [creandoOpcion, setCreandoOpcion] = useState(false)
+
+  async function crearOpcion(tipo: TipoOpcion, nombre: string) {
+    setCreandoOpcion(true)
+    try {
+      return await altaOpcion(tipo, nombre)
+    } finally {
+      setCreandoOpcion(false)
+    }
+  }
+
+  function opcionVisible(seleccion?: SeleccionCatalogo) {
+    return (seleccion?.id && catalogos.opcionesPorId.get(seleccion.id)) || seleccion
+  }
+
   const netoInicial = inicial?.contenidoNeto ?? resultado?.presentacion
   const ayudaNetoId = useId()
   const unidadesFicha: Unidad[] = inicial ? unidadesCompatibles(baseDe(inicial.presentacion.unidad)) : ['g', 'kg', 'ml', 'l', 'u']
@@ -46,17 +148,12 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
   const [procesando, setProcesando] = useState(false)
   const [error, setError] = useState('')
   const etiqueta = inicial?.etiqueta ?? resultado?.etiqueta
-  const campos = [
-    ['nombre', 'Nombre', inicial?.nombre ?? resultado?.nombre],
-    ['marca', 'Marca', inicial?.marca ?? resultado?.marca],
-    ['variante', 'Variante', inicial?.variante ?? (resultado?.variante !== resultado?.nombre ? resultado?.variante : undefined)],
-    ['categoria', 'Categoría', inicial?.categoria ?? resultado?.categoria],
-  ] as const
+  const variante = inicial?.variante ?? (resultado?.variante !== resultado?.nombre ? resultado?.variante : undefined)
 
   return (
     <form className="flex flex-col gap-3.5" onSubmit={async (e) => {
       e.preventDefault()
-      if (procesando || (registrarCompra && !compra)) return
+      if (procesando || creandoOpcion || (registrarCompra && !compra)) return
       const datos = new FormData(e.currentTarget)
       const leer = (clave: string) => String(datos.get(clave) ?? '').trim()
       const nombre = leer('nombre')
@@ -96,10 +193,12 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
           presentacionProvisional: !inicial && !compraReal && !contenidoNeto ? true : undefined,
           ...inicial,
           nombre,
-          marca: leer('marca') || undefined,
+          marca: marca?.nombre,
+          marcaId: marca?.id,
           variante: leer('variante') || undefined,
           codigoInterno: leer('codigoInterno') || undefined,
-          categoria: leer('categoria') || 'Sin categoría',
+          categoria: categoria?.nombre ?? 'Sin categoría',
+          categoriaId: categoria?.id,
           presentacion,
           contenidoNeto,
           merma: merma / 100,
@@ -107,14 +206,25 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
           creditoFoto: fotoLocal ? creditoFoto : undefined,
           etiqueta,
         }, compraReal?.puntoNuevo, fotoEditada ? fotoLocal ?? null : undefined)
+      } catch {
+        setError('No se pudo guardar el producto. Volvé a intentar.')
       } finally {
         setProcesando(false)
       }
     }}>
       {aviso && <p className="m-0 rounded-xl bg-aviso-fondo px-3 py-2 text-sm text-aviso" role="status">{aviso}</p>}
-      {campos.map(([clave, etiqueta, valor]) => <label key={clave} className="grid gap-1 text-sm">
-        {etiqueta}<input className={campoFicha} name={clave} defaultValue={valor} required={clave === 'nombre'} />
-      </label>)}
+      <label className="grid gap-1 text-sm">
+        Nombre<input className={campoFicha} name="nombre" defaultValue={inicial?.nombre ?? resultado?.nombre} required />
+      </label>
+      <SelectorCatalogo etiqueta="Marca" ausencia="Sin marca" opciones={catalogos.marcas}
+        seleccion={opcionVisible(marca)} alCambiar={setMarca} alCrear={(nombre) => crearOpcion('marca', nombre)}
+        ocupado={procesando || creandoOpcion} />
+      <label className="grid gap-1 text-sm">
+        Variante<input className={campoFicha} name="variante" defaultValue={variante} />
+      </label>
+      <SelectorCatalogo etiqueta="Categoría" ausencia="Sin categoría" opciones={catalogos.categorias}
+        seleccion={opcionVisible(categoria)} alCambiar={setCategoria} alCrear={(nombre) => crearOpcion('categoria', nombre)}
+        ocupado={procesando || creandoOpcion} />
       {!(codigo || inicial?.codigo) && <label className="grid gap-1 text-sm">
         Código interno (opcional)<input className={campoFicha} name="codigoInterno" defaultValue={inicial?.codigoInterno ?? codigoInterno} />
       </label>}
@@ -172,7 +282,7 @@ export function FormProducto({ inicial, resultado, codigo, codigoInterno, aviso,
       {error && <p className="m-0 text-sm text-aviso" role="alert">{error}</p>}
       <div className="flex gap-2.5">
         <button type="button" disabled={procesando} onClick={alCancelar} className="min-h-12 flex-1 rounded-xl border border-borde-fuerte font-semibold">Cancelar</button>
-        <button type="submit" disabled={procesando || (registrarCompra && !compra)} className="min-h-12 flex-[2] rounded-xl bg-frutilla font-semibold text-tarjeta disabled:opacity-45">{procesando ? 'Guardando…' : textoBoton}</button>
+        <button type="submit" disabled={procesando || creandoOpcion || (registrarCompra && !compra)} className="min-h-12 flex-[2] rounded-xl bg-frutilla font-semibold text-tarjeta disabled:opacity-45">{procesando ? 'Guardando…' : textoBoton}</button>
       </div>
     </form>
   )

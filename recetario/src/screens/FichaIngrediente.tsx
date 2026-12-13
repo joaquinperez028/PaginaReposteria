@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useDatos } from '../data/almacen'
+import { nombresIngrediente } from '../data/catalogos'
 import { HojaInferior, Lista, Miniatura, Nota, Seccion } from '../components/comunes'
 import { CamposCompra, type DatosCompra } from '../components/FormCompra'
 import { Etiqueta, FormProducto } from '../components/FormProducto'
@@ -11,7 +12,7 @@ import { diasDesde, masBarato, precioBase, precioParaCosteo, presentacionDe, uni
 import type { ItemCatalogo, PrecioEnPunto } from '../lib/tipos'
 
 export function FichaIngrediente({ id }: { id?: string }) {
-  const { catalogo, recetas, equipos, puntos, config, despachar } = useDatos()
+  const { catalogo, catalogos, recetas, equipos, puntos, config, despachar } = useDatos()
   const item = catalogo.find((i) => i.id === id)
   const [hoja, setHoja] = useState<null | { precio?: PrecioEnPunto }>(null)
   const [editando, setEditando] = useState<ItemCatalogo>()
@@ -27,6 +28,8 @@ export function FichaIngrediente({ id }: { id?: string }) {
   }
 
   const usado = precioParaCosteo(item)
+  const fichaResuelta = catalogos.fichas.find((ficha) => ficha.id === item.id) ?? item
+  const { marca, categoria } = nombresIngrediente(fichaResuelta, catalogos.opcionesPorId)
   const barato = masBarato(item)
   const usos = usosDeItem(item.id, recetas, catalogo, equipos)
   const precios = [...item.precios].sort((a, b) => precioBase(item, a) - precioBase(item, b))
@@ -58,11 +61,11 @@ export function FichaIngrediente({ id }: { id?: string }) {
           <span className="rounded-md bg-cacao px-2 py-0.5 text-xs font-semibold text-fondo">
             {item.tipo === 'insumo' ? 'Insumo' : 'Ingrediente'}
           </span>
-          <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tinta-suave">{item.categoria}</span>
+          <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tinta-suave">{categoria}</span>
           <span className="numeros text-[13px] text-tinta-suave">· {item.codigo ?? (item.codigoInterno ? `Código interno ${item.codigoInterno}` : 'Sin código de barras')}</span>
         </div>
         <h1 className="m-0 font-display text-[34px] font-semibold leading-[1.05]">{item.nombre}</h1>
-        {(item.marca || item.variante) && <span className="-mt-1 text-[15px] text-tinta-media">{[item.marca, item.variante].filter(Boolean).join(' · ')}</span>}
+        {(marca || item.variante) && <span className="-mt-1 text-[15px] text-tinta-media">{[marca, item.variante].filter(Boolean).join(' · ')}</span>}
         <span className="text-sm text-tinta-media">Contenido neto · {item.contenidoNeto ? textoPresentacion(item.contenidoNeto) : 'Dato no disponible'}</span>
         {item.creditoFoto && <span className="text-xs text-tinta-suave">Foto: {item.creditoFoto} · CC BY-SA</span>}
         {item.usos.length > 0 && (
