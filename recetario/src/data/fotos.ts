@@ -1,3 +1,27 @@
+import type { Base } from './base'
+
+export type FotoLote = Readonly<{ id: string; datos: string }>
+
+/** Preparar o descartar un borrador no escribe en la base. */
+export async function prepararFotoLote(origen: Blob | string): Promise<FotoLote> {
+  return { id: crypto.randomUUID(), datos: await prepararFoto(origen) }
+}
+
+export async function guardarFoto(base: Base, datos: string, id: string = crypto.randomUUID()) {
+  const existente = await base.fotos.findOne(id).exec()
+  if (existente) {
+    if (existente.datos !== datos) throw new Error('La foto guardada es distinta.')
+    return id
+  }
+  try {
+    await base.fotos.insert({ id, datos, subida: false })
+  } catch (error) {
+    const guardada = await base.fotos.findOne(id).exec()
+    if (guardada?.datos !== datos) throw error
+  }
+  return id
+}
+
 export function comoDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolver, rechazar) => {
     const reader = new FileReader()
