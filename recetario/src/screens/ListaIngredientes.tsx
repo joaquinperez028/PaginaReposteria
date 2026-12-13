@@ -4,9 +4,8 @@ import { nombresIngrediente } from '../data/catalogos'
 import { BarraInferior } from '../components/BarraInferior'
 import { Miniatura } from '../components/comunes'
 import { IconoBuscar } from '../components/Iconos'
-import { pesos } from '../lib/formato'
-import { diasDesde, precioParaCosteo, presentacionDe } from '../lib/receta'
-import { textoPresentacion } from '../lib/presentacion'
+import { diasDesde, precioParaCosteo } from '../lib/receta'
+import { precioVisible } from '../lib/precioVisible'
 import { coincideProducto } from '../lib/catalogo'
 
 export function ListaIngredientes() {
@@ -55,6 +54,7 @@ export function ListaIngredientes() {
       <ul className="m-0 flex list-none flex-col gap-2 px-4 pt-1">
         {filas.map((item) => {
           const p = precioParaCosteo(item)
+          const precio = p && precioVisible(item, p)
           const viejo = p ? diasDesde(p.fecha) > config.diasPrecioViejo : false
           const descripcion = [item.marca, item.variante?.trim()].filter(Boolean).join(' · ')
           return (
@@ -67,13 +67,14 @@ export function ListaIngredientes() {
                   <span className="text-[13px] text-tinta-suave">{item.tipo === 'insumo' ? 'Insumo' : item.categoria}</span>
                 </span>
                 <span className={`numeros text-right text-[15px] ${viejo ? 'text-aviso' : ''}`}>
-                  {p ? (
+                  {precio ? (
                     <>
-                      {pesos(p.precio)}
-                      <span className="block text-xs text-tinta-suave">{textoPresentacion(presentacionDe(item, p))}</span>
+                      <span className="block font-sans text-xs text-tinta-media">{precio.tipo}</span>
+                      <span className="block font-medium">{precio.monto}</span>
+                      {precio.referencia && <span className="block text-xs text-tinta-media">{precio.referencia}</span>}
                     </>
                   ) : (
-                    'sin precio'
+                    'Sin precio'
                   )}
                 </span>
               </a>

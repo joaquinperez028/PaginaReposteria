@@ -40,7 +40,7 @@ export function DetalleReceta({ id }: { id?: string }) {
   const filaLinea = ({ linea, item, precio: p, merma, costo: c }: LineaCalculada) => {
     const viejo = p ? diasDesde(p.fecha) > config.diasPrecioViejo : false
     const partes = [
-      `${numero(linea.cantidad)} ${linea.unidad === 'u' ? (linea.cantidad === 1 ? 'unidad' : 'unidades') : linea.unidad}`,
+      `${numero(linea.cantidad)} ${linea.unidad === 'u' ? (linea.cantidad === 1 ? 'unidad' : 'unidades') : linea.unidad === 'l' ? 'L' : linea.unidad}`,
       merma > 0 ? `merma ${porcentaje(merma, 0)}` : null,
       viejo && p ? `precio de hace ${diasDesde(p.fecha)} días` : nombrePunto(p?.puntoId),
     ].filter(Boolean)

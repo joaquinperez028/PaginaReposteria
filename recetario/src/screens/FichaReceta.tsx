@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useDatos } from '../data/almacen'
-import { calcularReceta, precioBase, unidadBase, type LineaCalculada } from '../lib/receta'
-import { precioPorMetodo, redondearVendible } from '../lib/costeo'
+import { calcularReceta, precioBase, presentacionDe, type LineaCalculada } from '../lib/receta'
+import { baseDe, precioPorMetodo, redondearVendible } from '../lib/costeo'
 import { costo, duracion, numero } from '../lib/formato'
 import './fichaReceta.css'
 
@@ -107,12 +107,15 @@ function Tabla({ lineas, conCostos }: { lineas: LineaCalculada[]; conCostos: boo
       <th scope="col">Unidad</th>
       {conCostos && <><th scope="col">Costo de compra<small>por unidad base</small></th><th scope="col">Costo<br />usado</th></>}
     </tr></thead>
-    <tbody>{lineas.map(({ linea, item, precio, costo: usado }) => <tr key={linea.id}>
-      <td>{item.nombre}{linea.nota && <small>{linea.nota}</small>}</td>
-      <td>{numero(linea.cantidad)}</td>
-      <td>{linea.unidad}</td>
-      {conCostos && <><td>{precio ? `${costo(precioBase(item, precio))}/${unidadBase(item)}` : '—'}</td><td>{precio ? costo(usado) : '—'}</td></>}
-    </tr>)}</tbody>
+    <tbody>{lineas.map(({ linea, item, precio, costo: usado }) => {
+      const base = baseDe(presentacionDe(item, precio).unidad)
+      return <tr key={linea.id}>
+        <td>{item.nombre}{linea.nota && <small>{linea.nota}</small>}</td>
+        <td>{numero(linea.cantidad)}</td>
+        <td>{linea.unidad === 'l' ? 'L' : linea.unidad}</td>
+        {conCostos && <><td>{precio ? `${costo(precioBase(item, precio))}/${base === 'l' ? 'L' : base}` : '—'}</td><td>{precio ? costo(usado) : '—'}</td></>}
+      </tr>
+    })}</tbody>
   </table>
 }
 

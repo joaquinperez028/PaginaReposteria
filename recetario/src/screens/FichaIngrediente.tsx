@@ -5,6 +5,7 @@ import { HojaInferior, Lista, Miniatura, Nota, Seccion } from '../components/com
 import { CamposCompra, type DatosCompra } from '../components/FormCompra'
 import { Etiqueta, FormProducto } from '../components/FormProducto'
 import { textoPresentacion } from '../lib/presentacion'
+import { precioVisible } from '../lib/precioVisible'
 import { IconoAtras, IconoEditar } from '../components/Iconos'
 import { costoAprovechable, unidadesCompatibles } from '../lib/costeo'
 import { costo, haceDias, numero, pesos, porcentaje } from '../lib/formato'
@@ -34,8 +35,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
   const usos = usosDeItem(item.id, recetas, catalogo, equipos)
   const precios = [...item.precios].sort((a, b) => precioBase(item, a) - precioBase(item, b))
   const base = unidadBase(item)
-  const unidad = { kg: 'kg', l: 'litro', u: 'unidad' }[base]
-  const abreviada = { kg: 'kg', l: 'l', u: 'u' }[base]
+  const precioUsado = usado && precioVisible(item, usado)
   const enEdicion = hoja?.precio
 
   return (
@@ -81,18 +81,19 @@ export function FichaIngrediente({ id }: { id?: string }) {
 
       <section className="numeros mx-4 mt-4 grid grid-cols-2 gap-2.5">
         <div className="col-span-2 flex flex-col gap-1 rounded-2xl bg-cacao p-3.5 text-fondo">
-          <span className="font-sans text-[13px] opacity-80">Costo por {unidad} aprovechable</span>
-          {usado ? (
-            <div className="flex flex-wrap items-baseline gap-x-2.5">
-              <span className="text-[40px] font-medium leading-none">{pesos(costoAprovechable(precioBase(item, usado), item.merma))}</span>
-              <span className="text-sm opacity-80">
-                {item.merma > 0
-                  ? `${pesos(precioBase(item, usado))}/${abreviada} ÷ (1 − ${porcentaje(item.merma, 0)} de merma)`
-                  : `${pesos(usado.precio)} por ${textoPresentacion(presentacionDe(item, usado))}`}
-              </span>
-            </div>
+          {usado && precioUsado ? (
+            <>
+              <span className="font-sans text-[13px] opacity-80">{precioUsado.tipo}</span>
+              <span className="text-2xl font-medium leading-tight">{precioUsado.monto}</span>
+              {precioUsado.referencia && <span className="text-sm opacity-80">{precioUsado.referencia}</span>}
+              {item.merma > 0 && (
+                <span className="font-sans text-sm opacity-80">
+                  {pesos(costoAprovechable(precioBase(item, usado), item.merma))} por {precioUsado.unidad} aprovechable
+                </span>
+              )}
+            </>
           ) : (
-            <span className="text-lg">Cargá un precio para calcularlo</span>
+            <span className="text-lg">Sin precio cargado</span>
           )}
         </div>
         <Dato titulo="Merma por defecto" valor={porcentaje(item.merma, 0)} />
@@ -108,6 +109,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
         {precios.length > 0 ? (
           <Lista>
             {precios.map((p) => {
+              const precio = precioVisible(item, p)
               const punto = puntos.find((x) => x.id === p.puntoId)
               const nombrePunto = punto && [punto.nombre, punto.localidad, punto.notas].filter(Boolean).join(' · ')
               const dias = diasDesde(p.fecha)
@@ -136,14 +138,12 @@ export function FichaIngrediente({ id }: { id?: string }) {
                   </span>
                   <button
                     onClick={() => setHoja({ precio: p })}
-                    aria-label={`Editar precio en ${nombrePunto ?? 'este lugar'}`}
-                    className="flex shrink-0 flex-col items-end text-right"
+                    aria-label={`Editar precio en ${nombrePunto ?? 'este lugar'}. ${precio.tipo}. ${precio.monto}${precio.referencia ? `. ${precio.referencia}` : ''}`}
+                    className="flex min-h-11 max-w-[60%] shrink-0 flex-col items-end justify-center text-right"
                   >
-                    <span className="text-lg font-medium">{pesos(p.precio)}</span>
-                    <span className="text-xs text-tinta-suave">
-                      {textoPresentacion(presentacionDe(item, p))}
-                      {base !== 'u' || presentacionDe(item, p).cantidad !== 1 ? ` · ${pesos(precioBase(item, p))}/${abreviada}` : ''}
-                    </span>
+                    <span className="font-sans text-xs text-tinta-media">{precio.tipo}</span>
+                    <span className="text-base font-medium">{precio.monto}</span>
+                    {precio.referencia && <span className="text-xs text-tinta-media">{precio.referencia}</span>}
                   </button>
                 </div>
               )
