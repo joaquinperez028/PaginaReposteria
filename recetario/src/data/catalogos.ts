@@ -95,10 +95,52 @@ export async function resolverSugerenciaIngrediente(
 ): Promise<{ id?: string; nombre: string } | undefined> {
   const normalizado = claveOpcion(tipo, texto)
   if (!normalizado) return undefined
-  const opcion = catalogos.opcionesPorId.get(await idOpcion(tipo, normalizado))
-    ?? catalogos.opcionesPorNombre[tipo].get(normalizado)
+  const opcion = await opcionPorTexto(catalogos, tipo, normalizado)
   if (opcion) return opcion.activa ? opcion : undefined
   return { nombre: limpiar(texto) }
+}
+
+async function opcionPorTexto(
+  catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>, tipo: TipoOpcion, normalizado: string,
+) {
+  return catalogos.opcionesPorId.get(await idOpcion(tipo, normalizado))
+    ?? catalogos.opcionesPorNombre[tipo].get(normalizado)
+}
+
+export class Error_Opcion_Ingrediente extends Error {
+  constructor(readonly tipo: TipoOpcion, nombre?: string) {
+    const opcion = nombre ? `«${nombre}»` : tipo === 'marca' ? 'La marca elegida' : 'La categoría elegida'
+    super(`${opcion} dejó de estar disponible. Elegí otra opción o quitá la selección.`)
+  }
+}
+
+export async function validarAsignacionesIngrediente(base: Base, item: ItemCatalogo, editando: boolean) {
+  if (item.tipo !== 'ingrediente') return item
+  const registros = await base.registros.find().exec()
+  const doc = registros.find(({ id }) => id === `catalogo:${item.id}`)
+  if (doc && !editando) return item // Reintento de un alta que ya escribió la ficha.
+  const anterior = doc ? JSON.parse(doc.contenido) as ItemCatalogo : undefined
+  const catalogos = await proyectarCatalogos(registros)
+  const resuelta = catalogos.fichas.find(({ id }) => id === item.id)
+  const validado = { ...item }
+  for (const [tipo, referencia] of [['marca', 'marcaId'], ['categoria', 'categoriaId']] as const) {
+    const id = item[referencia]
+    const texto = claveOpcion(tipo, item[tipo])
+    const igual = anterior && (id
+      ? id === resuelta?.[referencia]
+      : !anterior[referencia] && texto === claveOpcion(tipo, anterior[tipo]))
+    if (igual) {
+      validado[referencia] = anterior[referencia]
+      if (tipo === 'marca') validado.marca = anterior.marca
+      else validado.categoria = anterior.categoria
+      continue
+    }
+    const opcion = id ? catalogos.opcionesPorId.get(id) : texto ? await opcionPorTexto(catalogos, tipo, texto) : undefined
+    if ((id || opcion) && !opcion?.activa) {
+      throw new Error_Opcion_Ingrediente(tipo, opcion?.nombre ?? item[tipo])
+    }
+  }
+  return validado
 }
 
 export function nombresIngrediente(ficha: ItemCatalogo, opciones: ReadonlyMap<string, OpcionIngrediente>) {
