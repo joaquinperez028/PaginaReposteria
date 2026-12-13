@@ -119,7 +119,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
               const esUsado = usado?.puntoId === p.puntoId
               const esBarato = barato?.puntoId === p.puntoId && precios.length > 1
               return (
-                <div key={p.puntoId} className={`flex items-center justify-between gap-3 px-3.5 py-3 ${viejo ? 'bg-aviso-suave' : ''}`}>
+                <div key={p.puntoId == null ? 'sin-punto' : `punto:${p.puntoId}`} className={`flex items-center justify-between gap-3 px-3.5 py-3 ${viejo ? 'bg-aviso-suave' : ''}`}>
                   <span className="flex min-w-0 flex-col gap-1">
                     <span className="break-words font-sans text-base font-medium">{nombrePunto ?? 'Sin comercio'}</span>
                     <span className={`flex flex-wrap items-center gap-x-2 gap-y-1 font-sans text-[13px] ${viejo ? 'text-aviso' : 'text-tinta-suave'}`}>
