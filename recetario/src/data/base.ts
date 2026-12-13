@@ -45,6 +45,7 @@ const conflicto: RxConflictHandler<Registro> = {
     const estadoLocal = JSON.parse(local.contenido)
     if (estadoRemoto.bajaDefinitiva || remoto._deleted) return remoto
     if (estadoLocal.bajaDefinitiva) return { ...local, creado_por: remoto.creado_por }
+    if (estadoRemoto.archivado && !estadoLocal.archivado) return remoto
     // El servidor puede canonizar una referencia tardía manteniendo la revisión enviada.
     if (local.revision === remoto.revision) return remoto
     const gana = local.editado > remoto.editado

@@ -1,9 +1,8 @@
 import { useId, useState } from 'react'
-import { nuevoId, useDatos } from '../data/almacen'
+import { idAltaProducto, nuevoId, useDatos } from '../data/almacen'
 import type { OpcionIngrediente, TipoOpcion } from '../data/catalogos'
 import { baseDe, unidadesCompatibles, type Unidad } from '../lib/costeo'
 import { prepararFoto } from '../data/fotos'
-import { claveCodigo } from '../lib/codigo'
 import { textoPresentacion } from '../lib/presentacion'
 import type { EtiquetaProducto, ItemCatalogo, PuntoVenta } from '../lib/tipos'
 import type { ResultadoProducto } from '../escaner/buscarProducto'
@@ -105,7 +104,7 @@ export function FormProducto({ inicial, resultado, sugerencias, codigo, codigoIn
   alGuardar: (item: ItemCatalogo, punto?: PuntoVenta, foto?: string | null) => void | Promise<void>
   alCancelar: () => void
 }) {
-  const { catalogos, altaOpcion } = useDatos()
+  const { base, catalogos, altaOpcion } = useDatos()
   const fichaResuelta = catalogos.fichas.find(({ id }) => id === inicial?.id)
   const marcaIdInicial = inicial?.marcaId ?? fichaResuelta?.marcaId
   const categoriaIdInicial = inicial?.categoriaId ?? fichaResuelta?.categoriaId
@@ -188,7 +187,7 @@ export function FormProducto({ inicial, resultado, sugerencias, codigo, codigoIn
       setProcesando(true)
       try {
         await alGuardar({
-          id: codigo ? `gtin-${claveCodigo(codigo)}` : id, tipo: 'ingrediente', codigo,
+          id: await idAltaProducto(base, codigo, id), tipo: 'ingrediente', codigo,
           tono: '#EDE2CB', usos: [],
           precios: compraReal?.precio ? [compraReal.precio] : [], puntoPreferidoId: compraReal?.precio?.puntoId,
           presentacionProvisional: !inicial && !compraReal && !contenidoNeto ? true : undefined,

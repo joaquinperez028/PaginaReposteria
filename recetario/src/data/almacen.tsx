@@ -8,7 +8,7 @@ import { registrosEjemplo } from './ejemplo'
 import { guardarFoto, type FotoLote } from './fotos'
 import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
 import { altaOpcionIngrediente, altaPuntoVenta, editarOpcionIngrediente, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
-import { consultarGestion, darBajaLocal, darBajaServidor, Error_Gestion, esBaja, estadoGestion, prepararRecetaPendiente, validarPuntoDisponible } from './gestion'
+import { darBajaCompartida, darBajaLocal, Error_Gestion, esBaja, estadoGestion, prepararRecetaPendiente, validarPuntoDisponible } from './gestion'
 import { supabase } from './cuentas'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
@@ -51,13 +51,33 @@ async function crear(base: Base, usuario: string, id: string, dato: object) {
 
 async function crearFicha(base: Base, usuario: string, fichaId: string, preparar: () => Promise<ItemCatalogo>) {
   const id = `catalogo:${fichaId}`
-  if (await base.registros.findOne(id).exec()) return
+  const existente = await base.registros.findOne(id).exec()
+  if (existente) {
+    if (esBaja(existente)) throw new Error_Gestion('Ese identificador fue eliminado. Volvé a confirmar para crear una ficha nueva.')
+    return
+  }
   const item = await preparar()
   try { await crear(base, usuario, id, item) }
-  catch (error) { if (!await base.registros.findOne(id).exec()) throw error }
+  catch (error) {
+    const guardada = await base.registros.findOne(id).exec()
+    if (!guardada) throw error
+    if (esBaja(guardada)) throw new Error_Gestion('Ese identificador fue eliminado. Volvé a confirmar para crear una ficha nueva.')
+  }
+}
+
+export async function idAltaProducto(base: Base, codigo: string | undefined, idAlternativo: string) {
+  if (!codigo) return idAlternativo
+  const id = `gtin-${claveCodigo(codigo)}`
+  const anterior = await base.registros.findOne(`catalogo:${id}`).exec()
+  return anterior && esBaja(anterior) ? idAlternativo : id
 }
 
 export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLote, filas: readonly FilaFotoLote[]) {
+  return navigator.locks.request(`recetario-gestion:${base.db.name}`, { mode: 'shared' },
+    () => guardarFilasLoteFoto(base, usuario, foto, filas))
+}
+
+async function guardarFilasLoteFoto(base: Base, usuario: string, foto: FotoLote, filas: readonly FilaFotoLote[]) {
   const resultados: ResultadoFilaFotoLote[] = []
   let persistenciaFoto: Promise<string> | undefined
 
@@ -277,9 +297,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     editarOpcion: (tipo, id, nombre) => editarOpcionIngrediente(base, usuario, tipo, id, nombre),
     async darBaja(id) {
       if (!supabase || usuario === USUARIO_LOCAL) return darBajaLocal(base, usuario, id)
-      const consulta = await consultarGestion(base, id)
-      const resultado = await darBajaServidor(supabase, id, consulta.referencias.length > 0 || consulta.comprasPropias > 0)
-      return darBajaLocal(base, usuario, id, resultado)
+      return darBajaCompartida(base, supabase, id)
     },
     recetas: leer<Receta>('receta').map((receta) => ({ ...prepararRecetaPendiente(receta, bajas), foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),

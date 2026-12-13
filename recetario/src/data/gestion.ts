@@ -41,7 +41,7 @@ export async function consultarGestion(base: Base, id: string) {
 
 export class Error_Gestion extends Error {}
 
-export async function darBajaLocal(base: Base, usuario: string, id: string, resultado?: 'archivado' | 'eliminado'): Promise<'archivado' | 'eliminado'> {
+export async function darBajaLocal(base: Base, usuario: string, id: string): Promise<'archivado' | 'eliminado'> {
   return navigator.locks.request(`recetario-gestion:${base.db.name}`, async () => {
     if (!/^(catalogo|punto|marca|categoria):[^:]+$/.test(id)) throw new Error_Gestion('La baja no está disponible para este registro.')
     const consulta = await consultarGestion(base, id)
@@ -54,7 +54,7 @@ export async function darBajaLocal(base: Base, usuario: string, id: string, resu
     if (!doc) throw new Error_Gestion('El registro ya no está disponible.')
     if (esBaja(doc)) return 'eliminado'
     if (estadoGestion(doc).archivado) return 'archivado'
-    const archivar = resultado ? resultado === 'archivado' : consulta.referencias.length > 0 || consulta.comprasPropias > 0
+    const archivar = consulta.referencias.length > 0 || consulta.comprasPropias > 0
     await doc.incrementalModify((actual: Registro) => {
       const dato = JSON.parse(actual.contenido)
       return { ...actual, ...version(usuario, actual.editado), contenido: JSON.stringify(archivar
@@ -71,6 +71,23 @@ export async function darBajaServidor(cliente: SupabaseClient, id: string, conse
   if (error) throw new Error_Gestion('No se pudo confirmar la baja en el servidor. Revisá la conexión y que la actualización de gestión esté instalada; no se eliminó en este dispositivo.')
   if (data !== 'archivado' && data !== 'eliminado') throw new Error_Gestion('El servidor no confirmó el resultado de la operación.')
   return data
+}
+
+export async function darBajaCompartida(base: Base, cliente: SupabaseClient, id: string): Promise<'archivado' | 'eliminado'> {
+  return navigator.locks.request(`recetario-gestion:${base.db.name}`, async () => {
+    const consulta = await consultarGestion(base, id)
+    const resultado = await darBajaServidor(cliente, id, consulta.referencias.length > 0 || consulta.comprasPropias > 0)
+    const { data, error } = await cliente.from('recetario_registros')
+      .select('id,contenido,editado,revision,creado_por,editado_por').eq('id', id).single().retry(false)
+    if (error || !data || data.id !== id) {
+      throw new Error_Gestion('El servidor confirmó la operación, pero falta recibir su estado. Sincronizá o volvé a confirmar; no se sobrescribieron los datos locales.')
+    }
+    // No fabricar una versión local: el servidor puede conocer compras aún no recibidas.
+    const canonico: Registro = { id: data.id, contenido: data.contenido, editado: data.editado,
+      revision: data.revision, creado_por: data.creado_por, editado_por: data.editado_por }
+    await base.registros.incrementalUpsert(canonico)
+    return resultado
+  })
 }
 
 export async function validarPuntoDisponible(base: Base, id?: string, historicos: readonly (string | undefined)[] = []) {
