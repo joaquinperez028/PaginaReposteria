@@ -20,6 +20,21 @@ export type ResultadoFilaFotoLote =
 
 export class Error_Fila_Foto extends Error {}
 
+/** Compara los datos del alta sin depender del orden de las claves en el registro. */
+export function coincideAltaFoto(actual: ItemCatalogo, esperado: ItemCatalogo) {
+  function datosAlta(item: ItemCatalogo) {
+    return [
+      item.id, item.tipo, item.fotoId, item.nombre, item.marcaId, item.marca,
+      item.presentacion?.cantidad, item.presentacion?.unidad, item.puntoPreferidoId,
+      item.precios?.map((precio) => [
+        precio.precio, precio.presentacion?.cantidad, precio.presentacion?.unidad,
+        precio.fecha, precio.fuente, precio.puntoId,
+      ]),
+    ]
+  }
+  return JSON.stringify(datosAlta(actual)) === JSON.stringify(datosAlta(esperado))
+}
+
 export function fichaDeFila(fila: FilaFotoLote): ItemCatalogo {
   const { id, unidad, cantidad, importe, puntoId } = fila
   const nombre = fila.nombre.trim()

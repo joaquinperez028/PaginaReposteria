@@ -6,7 +6,7 @@ import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
 import { guardarFoto, type FotoLote } from './fotos'
-import { Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
+import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
 import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
@@ -57,16 +57,36 @@ async function crearFicha(base: Base, usuario: string, fichaId: string, preparar
 export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLote, filas: readonly FilaFotoLote[]) {
   const resultados: ResultadoFilaFotoLote[] = []
   let persistenciaFoto: Promise<string> | undefined
+
+  async function confirmarExistente(doc: Registro, ficha: ItemCatalogo) {
+    const guardada = await base.fotos.findOne(foto.id).exec()
+    if (!coincideAltaFoto(JSON.parse(doc.contenido) as ItemCatalogo, ficha) || guardada?.datos !== foto.datos) {
+      throw new Error_Fila_Foto('Ya existe una ficha distinta para esta fila. Revisá la ficha guardada o creá una fila nueva.')
+    }
+  }
+
   for (const fila of filas) {
     try {
-      await crearFicha(base, usuario, fila.id, async () => {
-        const ficha = fichaDeFila(fila)
+      const ficha = { ...fichaDeFila(fila), fotoId: foto.id }
+      const id = `catalogo:${fila.id}`
+      const existente = await base.registros.findOne(id).exec()
+      if (existente) {
+        await confirmarExistente(existente, ficha)
+      } else {
+        const validada = await validarAsignacionesIngrediente(base, ficha, false)
         persistenciaFoto ??= guardarFoto(base, foto.datos, foto.id)
-        return { ...ficha, fotoId: await persistenciaFoto }
-      })
+        await persistenciaFoto
+        try {
+          await crear(base, usuario, id, validada)
+        } catch (error) {
+          const guardada = await base.registros.findOne(id).exec()
+          if (!guardada) throw error
+          await confirmarExistente(guardada, validada)
+        }
+      }
       resultados.push({ id: fila.id, estado: 'guardada' })
     } catch (error) {
-      resultados.push({ id: fila.id, estado: 'fallida', mensaje: error instanceof Error_Fila_Foto
+      resultados.push({ id: fila.id, estado: 'fallida', mensaje: error instanceof Error_Fila_Foto || error instanceof Error_Opcion_Ingrediente
         ? error.message
         : 'No se pudo guardar en el dispositivo. Volvé a intentar.' })
     }

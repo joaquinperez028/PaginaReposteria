@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ItemCatalogo } from '../lib/tipos'
 import { aplicar, guardarLoteFoto } from './almacen'
 import { abrirBase, type Base } from './base'
-import { leerCatalogos } from './catalogos'
+import { altaOpcionIngrediente, leerCatalogos } from './catalogos'
 import { prepararFotoLote } from './fotos'
 import type { FilaFotoLote } from './loteFoto'
 
@@ -23,7 +23,9 @@ function fila(nombre: string): FilaFotoLote {
 }
 
 async function fichas(): Promise<ItemCatalogo[]> {
-  return (await base.registros.find().exec()).map((doc) => JSON.parse(doc.contenido))
+  return (await base.registros.find().exec())
+    .filter(({ id }) => id.startsWith('catalogo:'))
+    .map((doc) => JSON.parse(doc.contenido))
 }
 
 it('prepara y descarta un borrador sin escribir en el almacenamiento', async () => {
@@ -85,8 +87,71 @@ it('conserva el éxito parcial, reintenta con los mismos IDs y reemplaza solo la
   expect((await base.fotos.findOne(reemplazoId).exec())?.datos).toBe('data:image/jpeg;base64,Yg==')
   expect((await base.fotos.findOne(foto.id).exec())?.datos).toBe(jpeg)
   expect(await base.fotos.find().exec()).toHaveLength(2)
-  expect(await guardarLoteFoto(base, usuario, foto, [azucar])).toEqual([{ id: azucar.id, estado: 'guardada' }])
+  expect(await guardarLoteFoto(base, usuario, foto, [azucar])).toEqual([
+    { id: azucar.id, estado: 'fallida', mensaje: expect.stringContaining('Revisá la ficha guardada') },
+  ])
   expect(await fichas()).toEqual(actualizadas)
+})
+
+it('confirma solo el alta que gana una colisión concurrente con contenido divergente', async () => {
+  const foto = { id: crypto.randomUUID(), datos: jpeg }
+  const harina = fila('Harina')
+  const otra = { ...harina, importe: 120 }
+  const insertar = base.registros.insert.bind(base.registros)
+  let liberar!: () => void
+  const ambosIntentos = new Promise<void>((resolver) => { liberar = resolver })
+  let intentos = 0
+  vi.spyOn(base.registros, 'insert').mockImplementation(async (registro) => {
+    if (++intentos === 2) liberar()
+    await ambosIntentos
+    return insertar(registro)
+  })
+
+  const resultados = await Promise.all([harina, otra].map(async (borrador) => {
+    const [resultado] = await guardarLoteFoto(base, usuario, foto, [borrador])
+    return resultado
+  }))
+  const [guardada] = await fichas()
+  expect(intentos).toBe(2)
+  expect(await fichas()).toHaveLength(1)
+  const ganadora = [harina, otra].find(({ importe }) => importe === guardada.precios[0].precio)!
+  const perdedora = ganadora === harina ? otra : harina
+  expect(resultados[[harina, otra].indexOf(ganadora)]).toEqual({ id: harina.id, estado: 'guardada' })
+  expect(resultados[[harina, otra].indexOf(perdedora)]).toEqual({
+    id: harina.id, estado: 'fallida', mensaje: expect.stringContaining('Revisá la ficha guardada'),
+  })
+  expect(await guardarLoteFoto(base, usuario, foto, [ganadora])).toEqual([{ id: harina.id, estado: 'guardada' }])
+  expect(await guardarLoteFoto(base, usuario, foto, [perdedora])).toEqual([
+    { id: harina.id, estado: 'fallida', mensaje: expect.stringContaining('Revisá la ficha guardada') },
+  ])
+  expect(await guardarLoteFoto(base, usuario, { ...foto, datos: 'data:image/jpeg;base64,Yg==' }, [ganadora])).toEqual([
+    { id: harina.id, estado: 'fallida', mensaje: expect.stringContaining('Revisá la ficha guardada') },
+  ])
+  expect(await base.fotos.find().exec()).toHaveLength(1)
+  expect(await fichas()).toEqual([guardada])
+})
+
+it('rechaza nuevas filas con una marca desactivada y permite corregirlas sin duplicar el alta previa', async () => {
+  const foto = { id: crypto.randomUUID(), datos: jpeg }
+  const marca = await altaOpcionIngrediente(base, usuario, 'marca', 'Marca de prueba')
+  const harina = { ...fila('Harina'), marca: { id: marca.id, nombre: marca.nombre } }
+  const azucar = { ...fila('Azúcar'), marca: harina.marca }
+  const cacao = { ...fila('Cacao'), marca: { nombre: marca.nombre } }
+  expect(await guardarLoteFoto(base, usuario, foto, [harina])).toEqual([{ id: harina.id, estado: 'guardada' }])
+  const doc = await base.registros.findOne(`marca:${marca.id}`).exec()
+  await doc!.incrementalPatch({ contenido: JSON.stringify({ ...marca, activa: false }) })
+
+  expect(await guardarLoteFoto(base, usuario, foto, [cacao, harina, azucar])).toEqual([
+    { id: cacao.id, estado: 'fallida', mensaje: expect.stringContaining('Elegí otra opción o quitá la selección') },
+    { id: harina.id, estado: 'guardada' },
+    { id: azucar.id, estado: 'fallida', mensaje: expect.stringContaining('Elegí otra opción o quitá la selección') },
+  ])
+  expect(await fichas()).toHaveLength(1)
+  expect(await guardarLoteFoto(base, usuario, foto, [{ ...azucar, marca: undefined }])).toEqual([
+    { id: azucar.id, estado: 'guardada' },
+  ])
+  expect(await fichas()).toHaveLength(2)
+  expect(await base.fotos.find().exec()).toHaveLength(1)
 })
 
 it('evita persistir una foto para filas inválidas y rechaza cambiar los datos de una foto guardada', async () => {
