@@ -18,7 +18,9 @@ export function FormCantidad({
   secundario?: ReactNode
 }) {
   const unidades = unidadesCompatibles(unidadBase(item))
-  const [unidad, setUnidad] = useState<Unidad>(unidades.includes('g') ? 'g' : unidades.includes('ml') ? 'ml' : unidades[0])
+  const unidadInicial = unidades.includes('g') ? 'g' : unidades.includes('ml') ? 'ml' : unidades[0]
+  const [unidadElegida, setUnidad] = useState<Unidad>(unidadInicial)
+  const unidad = unidades.includes(unidadElegida) ? unidadElegida : unidadInicial
   const [texto, setTexto] = useState('')
   const [guardando, setGuardando] = useState(false)
   const cantidad = Number(texto.replace(',', '.'))

@@ -5,7 +5,7 @@ import { claveCodigo } from '../lib/codigo'
 import { corregirEnvase, Error_Envase } from '../lib/catalogo'
 import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
-import { altaOpcionIngrediente, proyectarCatalogos, type TipoOpcion } from './catalogos'
+import { altaOpcionIngrediente, Error_Opcion_Ingrediente, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -41,6 +41,10 @@ function baseDelUsuario(usuario: string) {
 }
 
 async function aplicar(base: Base, usuario: string, accion: Accion) {
+  if (accion.tipo === 'agregarItem' || accion.tipo === 'editarItem') {
+    const item = await validarAsignacionesIngrediente(base, accion.item, accion.tipo === 'editarItem')
+    accion = { ...accion, item }
+  }
   async function crear(id: string, dato: object) {
     await base.registros.insert({ id, contenido: JSON.stringify(dato), creado_por: usuario, ...version(usuario) })
   }
@@ -148,7 +152,7 @@ interface Datos {
   puntos: PuntoVenta[]
   equipos: Equipo[]
   config: Configuracion
-  despachar: (accion: Accion) => Promise<boolean>
+  despachar: (accion: Accion, alRechazarOpcion?: (error: Error_Opcion_Ingrediente) => void) => Promise<boolean>
 }
 
 const Contexto = createContext<Datos | null>(null)
@@ -200,14 +204,19 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
     puntos: leer<PuntoVenta>('punto'),
     equipos: leer<Equipo>('equipo'),
-    async despachar(accion) {
+    async despachar(accion, alRechazarOpcion) {
       try {
         await aplicar(base, usuario, accion)
         setError('')
         return true
       } catch (causa) {
+        if (causa instanceof Error_Opcion_Ingrediente && alRechazarOpcion) {
+          setError('')
+          alRechazarOpcion(causa)
+          return false
+        }
         const mensaje = causa instanceof Error ? causa.message : ''
-        setError(causa instanceof Error_Envase || mensaje === 'Ese código ya está en el catálogo.'
+        setError(causa instanceof Error_Envase || causa instanceof Error_Opcion_Ingrediente || mensaje === 'Ese código ya está en el catálogo.'
           ? mensaje
           : 'No se pudo guardar en el dispositivo. Volvé a intentar.')
         return false
