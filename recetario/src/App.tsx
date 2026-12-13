@@ -10,6 +10,7 @@ import { FichaIngrediente } from './screens/FichaIngrediente'
 import { ListaIngredientes } from './screens/ListaIngredientes'
 import { PuntosVenta } from './screens/PuntosVenta'
 import { FichaReceta } from './screens/FichaReceta'
+import { AltaFotoLote } from './screens/AltaFotoLote'
 
 /** Rutas con hash (#/receta/torta): funcionan sin servidor y sin conexión. */
 function useRuta() {
@@ -37,7 +38,7 @@ function Pantalla({ perfil, cerrar }: { perfil: Perfil | null; cerrar: () => voi
     case 'ingrediente':
       return <FichaIngrediente key={id} id={id} />
     case 'ingredientes':
-      return <ListaIngredientes />
+      return id === 'foto-lote' ? <AltaFotoLote /> : <ListaIngredientes />
     case 'puntos':
       return <PuntosVenta />
     case 'ajustes':

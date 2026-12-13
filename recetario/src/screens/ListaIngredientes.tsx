@@ -3,7 +3,7 @@ import { useDatos } from '../data/almacen'
 import { nombresIngrediente } from '../data/catalogos'
 import { BarraInferior } from '../components/BarraInferior'
 import { Miniatura } from '../components/comunes'
-import { IconoBuscar } from '../components/Iconos'
+import { IconoBuscar, IconoCamara } from '../components/Iconos'
 import { pesos } from '../lib/formato'
 import { diasDesde, precioParaCosteo, presentacionDe } from '../lib/receta'
 import { textoPresentacion } from '../lib/presentacion'
@@ -31,6 +31,8 @@ export function ListaIngredientes() {
     <div className="flex min-h-dvh flex-col pb-28">
       <header className="flex flex-col gap-3.5 px-5 pb-3 pt-6">
         <h1 className="m-0 font-display text-4xl font-semibold leading-[1.05] tracking-tight">Ingredientes</h1>
+        <a className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-frutilla px-3 py-2 text-center font-semibold text-tarjeta no-underline"
+          href="#/ingredientes/foto-lote"><IconoCamara tam={19} /> Cargar varios con una foto</a>
         <label className="flex h-12 items-center gap-2.5 rounded-[14px] border border-borde bg-tarjeta px-3.5 text-tinta-suave">
           <IconoBuscar tam={18} />
           <span className="solo-lector">Buscar en el catálogo</span>
