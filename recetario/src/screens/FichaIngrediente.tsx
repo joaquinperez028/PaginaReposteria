@@ -37,8 +37,10 @@ export function FichaIngrediente({ id }: { id?: string }) {
 
   return (
     <div className="flex flex-col pb-10">
-      <div className="relative h-[200px] shrink-0 overflow-hidden">
-        <Miniatura nombre={item.nombre} tono={item.tono} foto={item.foto} className="h-full w-full text-7xl" />
+      <div className="relative h-[clamp(250px,75vw,360px)] shrink-0 overflow-hidden" style={{ background: item.tono }}>
+        {item.foto
+          ? <img src={item.foto} alt="" className="h-full w-full object-contain" />
+          : <Miniatura nombre={item.nombre} tono={item.tono} className="h-full w-full text-7xl" />}
         <div className="absolute inset-x-3 top-3.5 flex justify-between">
           <button
             onClick={() => history.back()}
