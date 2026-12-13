@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { nuevoId, useDatos } from '../data/almacen'
-import { resolverSugerenciaIngrediente } from '../data/catalogos'
+import { resolverSugerenciaIngrediente, type Error_Opcion_Ingrediente } from '../data/catalogos'
 import { Miniatura } from '../components/comunes'
 import { FormCantidad } from '../components/FormCantidad'
 import { IconoCamara, IconoCambiarCamara, IconoCerrar, IconoCheck, IconoLinterna, IconoTeclado } from '../components/Iconos'
@@ -17,9 +17,12 @@ import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 type Hoja =
   | { tipo: 'catalogo'; codigo: string; item: ItemCatalogo }
   | { tipo: 'buscando'; codigo: string }
-  | { tipo: 'nuevo'; codigo: string; resultado?: ResultadoProducto; sugerencias?: SugerenciasProducto; aviso?: string; interno?: boolean }
+  | {
+    tipo: 'nuevo'; codigo: string; resultado?: ResultadoProducto; sugerencias?: SugerenciasProducto; aviso?: string; interno?: boolean
+    cantidad?: { item: ItemCatalogo; punto?: PuntoVenta; altaId: string }
+    errorOpcion?: Error_Opcion_Ingrediente
+  }
   | { tipo: 'manual' | 'foto' }
-  | { tipo: 'cantidad'; codigo: string; item: ItemCatalogo; punto?: PuntoVenta; altaId: string }
 
 const nombresHoja = {
   catalogo: 'Producto encontrado en tu catálogo',
@@ -27,7 +30,6 @@ const nombresHoja = {
   nuevo: 'Ficha nueva de producto',
   manual: 'Entrada manual del código',
   foto: 'Lectura de código desde una foto',
-  cantidad: 'Cantidad en la receta',
 } satisfies Record<Hoja['tipo'], string>
 
 /** 7730205033047 → "7 730205 033047" (formato de la etiqueta EAN-13). */
@@ -112,20 +114,24 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
     }
   }, []) // solo al abrir
 
-  async function agregar(item: ItemCatalogo, cantidad: number, unidad: Unidad, nuevo = false, punto?: PuntoVenta, lineaId: string = nuevoId()) {
+  async function agregar(item: ItemCatalogo, cantidad: number, unidad: Unidad, nuevo = false, punto?: PuntoVenta,
+    lineaId: string = nuevoId(), alRechazarOpcion?: (error: Error_Opcion_Ingrediente) => void) {
     if (!receta) return
     const uso = { recetaId: receta.id, linea: { id: lineaId, itemId: item.id, cantidad, unidad } }
-    if (!await despachar(nuevo ? { tipo: 'agregarItem', item, punto, uso } : { tipo: 'agregarLinea', ...uso })) return
+    if (!await despachar(nuevo ? { tipo: 'agregarItem', item, punto, uso } : { tipo: 'agregarLinea', ...uso }, alRechazarOpcion)) return
     setAgregados((n) => n + 1)
     if (rafaga && !manual) cambiarHoja(null)
     else window.location.hash = volver
   }
 
+  const pasoCantidad = hoja?.tipo === 'nuevo' ? hoja.cantidad : undefined
+  const mostrandoCantidad = hoja?.tipo === 'nuevo' && Boolean(pasoCantidad && !hoja.errorOpcion)
+
   return (
     <div className="fixed inset-0 mx-auto max-w-[480px] overflow-hidden bg-noche text-[#F6EEE3]">
       <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
 
-      {!manual && estado !== 'activa' && estado !== 'iniciando' && (
+      {!hoja && !manual && estado !== 'activa' && estado !== 'iniciando' && (
         <div className="absolute left-1/2 top-[212px] z-10 flex w-[258px] -translate-x-1/2 flex-col gap-1.5 rounded-2xl bg-noche/90 px-3.5 py-3 text-center text-sm leading-snug">
           {estado === 'sin-permiso' && (
             <>
@@ -267,7 +273,8 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
       </>}
       {hoja && (
         <section
-          aria-label={hoja.tipo === 'nuevo' && hoja.resultado ? 'Ficha nueva con datos encontrados' : nombresHoja[hoja.tipo]}
+          aria-label={mostrandoCantidad ? 'Cantidad en la receta'
+            : hoja.tipo === 'nuevo' && hoja.resultado ? 'Ficha nueva con datos encontrados' : nombresHoja[hoja.tipo]}
           className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-fondo px-[18px] pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-cacao"
         >
           <div className="h-[5px] w-10 self-center rounded-full bg-borde-fuerte" />
@@ -281,7 +288,7 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
             <>
               <div className="flex items-center justify-between">
                 <h2 className="m-0 font-display text-lg font-semibold">
-                  {hoja.tipo === 'catalogo' ? 'En tu catálogo' : hoja.tipo === 'cantidad' ? 'Cantidad en la receta' : 'Ficha de producto'}
+                  {hoja.tipo === 'catalogo' ? 'En tu catálogo' : mostrandoCantidad ? 'Cantidad en la receta' : 'Ficha de producto'}
                 </h2>
                 {hoja.codigo && <span className="numeros text-[13px] text-tinta-suave">{legible(hoja.codigo)}</span>}
               </div>
@@ -295,23 +302,35 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
                 <a href={`#/ingrediente/${hoja.item.id}`} className="text-frutilla underline">Ver ficha del producto</a>
                 <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Volver al escáner</button>
               </>}
-              {hoja.tipo === 'nuevo' && (
-                <FormProducto key={hoja.codigo} resultado={hoja.resultado} sugerencias={hoja.sugerencias} aviso={hoja.aviso}
-                  codigo={hoja.interno ? undefined : hoja.codigo || undefined}
-                  codigoInterno={hoja.interno ? hoja.codigo : undefined}
-                  textoBoton={receta ? 'Siguiente' : 'Guardar en el catálogo'}
-                  alCancelar={cerrarHoja}
-                  alGuardar={async (item, punto) => {
-                    if (receta) cambiarHoja({ tipo: 'cantidad', codigo: hoja.codigo, item, punto, altaId: nuevoId() })
-                    else if (await despachar({ tipo: 'agregarItem', item, punto })) window.location.hash = `#/ingrediente/${item.id}`
-                  }}
-                />
-              )}
-              {hoja.tipo === 'cantidad' && <>
-                <ProductoFila item={hoja.item} insignia={null} />
-                <FormCantidad item={hoja.item} textoBoton={rafaga && !manual ? 'Agregar y seguir' : 'Guardar y agregar'}
-                  alConfirmar={(c, u) => agregar(hoja.item, c, u, true, hoja.punto, hoja.altaId)}
-                  secundario={<button type="button" onClick={cerrarHoja} className="min-h-12 flex-1 rounded-xl border border-borde-fuerte">Cancelar</button>} />
+              {hoja.tipo === 'nuevo' && <>
+                <div hidden={mostrandoCantidad}>
+                  {hoja.errorOpcion && <p className="mb-3 mt-0 rounded-xl bg-aviso-fondo px-3 py-2 text-sm text-aviso" role="alert">
+                    {hoja.errorOpcion.message}
+                  </p>}
+                  <FormProducto key={hoja.codigo} resultado={hoja.resultado} sugerencias={hoja.sugerencias} aviso={hoja.aviso}
+                    codigo={hoja.interno ? undefined : hoja.codigo || undefined}
+                    codigoInterno={hoja.interno ? hoja.codigo : undefined}
+                    textoBoton={receta ? 'Siguiente' : 'Guardar en el catálogo'}
+                    alCancelar={cerrarHoja}
+                    alGuardar={async (item, punto) => {
+                      if (receta) cambiarHoja({
+                        ...hoja, cantidad: { item, punto, altaId: pasoCantidad?.altaId ?? nuevoId() }, errorOpcion: undefined,
+                      })
+                      else if (await despachar({ tipo: 'agregarItem', item, punto })) window.location.hash = `#/ingrediente/${item.id}`
+                    }}
+                  />
+                </div>
+                {pasoCantidad && <div hidden={!mostrandoCantidad}>
+                  <div className="flex flex-col gap-3.5">
+                    <ProductoFila item={pasoCantidad.item} insignia={null} />
+                    <FormCantidad item={pasoCantidad.item} textoBoton={rafaga && !manual ? 'Agregar y seguir' : 'Guardar y agregar'}
+                      alConfirmar={(c, u) => {
+                        const { item, punto, altaId } = pasoCantidad
+                        return agregar(item, c, u, true, punto, altaId, (errorOpcion) => cambiarHoja({ ...hoja, errorOpcion }))
+                      }}
+                      secundario={<button type="button" onClick={cerrarHoja} className="min-h-12 flex-1 rounded-xl border border-borde-fuerte">Cancelar</button>} />
+                  </div>
+                </div>}
               </>}
             </>
           )}
