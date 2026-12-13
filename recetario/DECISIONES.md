@@ -91,6 +91,14 @@ Contiene **ingredientes** e **insumos** (consumibles y envases: bandejas, film, 
 - `altaPuntoVenta` guarda `localidad` y admite `notas` como observación. Si hay lugares del mismo nombre, cada alta aporta una localidad u observación que la distingue de cada homónimo y un enlace HTTPS de Google Maps distinto. La comparación usa los enlaces disponibles, sin resolver redirecciones. Los registros incompletos se leen tal como existen y conservan sus IDs y referencias de compra.
 - La validación de nuevas sucursales se serializa entre consumidores de esa API en pestañas del mismo origen y base. Dispositivos offline distintos pueden crear sucursales pendientes de replicación simultáneamente. La lectura conserva ambos registros si esto ocurre. La pantalla actual de compra sigue su ruta histórica hasta que adopte la API.
 
+### Gestión de marcas y categorías de ingredientes
+
+- Desde Ingredientes → Gestionar marcas y categorías se consultan y renombran las opciones, incluidas las inactivas. Esta pantalla no modifica categorías de recetas ni de insumos y no ofrece bajas.
+- `editarOpcionIngrediente` materializa las opciones derivadas bajo el mismo ID y cambia solo su nombre, conservando estado, campos adicionales y procedencia. No reescribe fichas: los textos históricos siguen siendo respaldo y las referencias resuelven el nombre vigente tras recargar.
+- La colisión se comprueba por tipo, con la normalización existente (NFC, espacios y mayúsculas), contra nombres vigentes activos/inactivos y el ID hash original reservado por otras opciones. Se conservan tildes y signos. Altas y renombrados comparten un Web Lock por base y tipo; dispositivos desconectados pueden producir duplicados con IDs distintos, que se conservan sin fusiones ni reasignaciones automáticas.
+- El editor conserva el borrador al fallar y el foco al guardar por teclado; sus campos no se reinicializan por actualizaciones de la proyección. No requiere migración de fichas, cambio de esquema RxDB ni cambios SQL/RLS.
+- Referencias visuales consultadas: [Scroll Shaders](https://scrollshaders.com), [Footer Design](https://footer.design), [CTA Gallery](https://cta.gallery) y [Refero Styles](https://styles.refero.design). Scrolltide y Horizons no fueron accesibles; se conserva el diseño de filas, tipografía y colores existente.
+
 ### Equipos (P9)
 - Nombre (ej. "Horno a gas", "Freidora de aire"), tipo de energía, **costo por hora**.
 - La app ayuda a calcular el costo por hora a partir de la potencia y la tarifa.

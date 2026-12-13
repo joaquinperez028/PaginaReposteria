@@ -83,6 +83,7 @@ export async function proyectarCatalogos(registros: readonly Registro[]) {
     marcas: activas(marcas.porId),
     categorias: activas(categorias.porId),
     opcionesPorId: new Map([...marcas.porId, ...categorias.porId]),
+    opcionesPorTipo: { marca: marcas.porId, categoria: categorias.porId },
     opcionesPorNombre: { marca: marcas.porNombre, categoria: categorias.porNombre },
     puntos: leer<PuntoVenta>(registros, 'punto'),
   }
@@ -168,12 +169,40 @@ async function insertar<T extends object>(base: Base, usuario: string, id: strin
 }
 
 export async function altaOpcionIngrediente(base: Base, usuario: string, tipo: TipoOpcion, nombre: string) {
-  const normalizado = claveOpcion(tipo, nombre)
-  if (!normalizado) throw new Error('Ingresá un nombre para la opción del catálogo.')
-  const id = await idOpcion(tipo, normalizado)
-  const { porId, porNombre } = opcionesPersistidas(await base.registros.find().exec(), tipo)
-  return porId.get(id) ?? porNombre.get(normalizado)
-    ?? insertar(base, usuario, `${tipo}:${id}`, { id, nombre: limpiar(nombre), activa: true })
+  return navigator.locks.request(`recetario-opciones:${base.db.name}:${tipo}`, async () => {
+    const normalizado = claveOpcion(tipo, nombre)
+    if (!normalizado) throw new Error('Ingresá un nombre para la opción del catálogo.')
+    const id = await idOpcion(tipo, normalizado)
+    const { porId, porNombre } = opcionesPersistidas(await base.registros.find().exec(), tipo)
+    return porId.get(id) ?? porNombre.get(normalizado)
+      ?? insertar(base, usuario, `${tipo}:${id}`, { id, nombre: limpiar(nombre), activa: true })
+  })
+}
+
+export class Error_Edicion_Opcion extends Error {}
+
+export async function editarOpcionIngrediente(base: Base, usuario: string, tipo: TipoOpcion, id: string, nombre: string) {
+  return navigator.locks.request(`recetario-opciones:${base.db.name}:${tipo}`, async () => {
+    const normalizado = claveOpcion(tipo, nombre)
+    if (!normalizado) throw new Error_Edicion_Opcion('Ingresá un nombre para la opción del catálogo.')
+    const catalogos = await leerCatalogos(base)
+    const opciones = catalogos.opcionesPorTipo[tipo]
+    const anterior = opciones.get(id)
+    if (!anterior) throw new Error_Edicion_Opcion('La opción ya no está disponible.')
+    const identidad = await idOpcion(tipo, normalizado)
+    if ([...opciones.values()].some((otra) => otra.id !== id
+      && (claveOpcion(tipo, otra.nombre) === normalizado || otra.id === identidad))) {
+      throw new Error_Edicion_Opcion('Ese nombre corresponde a otra opción del catálogo. Elegí un nombre distinto.')
+    }
+    // Una opción derivada se materializa bajo su ID original, sin tocar las fichas.
+    await insertar(base, usuario, `${tipo}:${id}`, anterior)
+    const doc = (await base.registros.findOne(`${tipo}:${id}`).exec())!
+    const guardado = await doc.incrementalModify((registro: Registro) => ({
+      ...registro, ...version(usuario, registro.editado),
+      contenido: JSON.stringify({ ...JSON.parse(registro.contenido), nombre: limpiar(nombre) }),
+    }))
+    return JSON.parse(guardado.contenido) as OpcionIngrediente
+  })
 }
 
 export function enlaceMaps(texto: string) {

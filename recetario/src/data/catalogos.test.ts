@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { abrirBase, version, type Base } from './base'
 import {
-  altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, leerCatalogos,
+  altaOpcionIngrediente, altaPuntoVenta, editarOpcionIngrediente, editarPuntoVenta, leerCatalogos, nombresIngrediente,
   resolverSugerenciaIngrediente, validarAsignacionesIngrediente,
 } from './catalogos'
 import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
@@ -123,6 +123,71 @@ it('rechaza asignaciones nuevas contra el estado local vigente y conserva las hi
     .resolves.toEqual({ ...anterior, nombre: 'Editada' })
   await expect(validarAsignacionesIngrediente(base, { ...anterior, marcaId: 'ausente' }, true))
     .rejects.toMatchObject({ tipo: 'marca' })
+})
+
+it.each(['marca', 'categoria'] as const)('renombra una %s derivada al mismo ID sin escribir fichas históricas', async (tipo) => {
+  const doc = await insertar('catalogo:a', ingrediente('a'))
+  const contenido = doc.contenido
+  const anterior = await leerCatalogos(base)
+  const opcion = (tipo === 'marca' ? anterior.marcas : anterior.categorias)[0]
+  const nueva = await editarOpcionIngrediente(base, usuario, tipo, opcion.id, '  Nombre   nuevo  ')
+  expect(nueva).toEqual({ ...opcion, nombre: 'Nombre nuevo' })
+  expect((await base.registros.findOne(`${tipo}:${opcion.id}`).exec())?.creado_por).toBe(usuario)
+  expect((await base.registros.findOne('catalogo:a').exec())?.contenido).toBe(contenido)
+  const nombreBase = base.db.name
+  await base.db.close()
+  base = await abrirBase(nombreBase, false)
+  const lectura = await leerCatalogos(base)
+  expect((tipo === 'marca' ? lectura.marcas : lectura.categorias)).toEqual([nueva])
+  expect(nombresIngrediente(lectura.fichas[0], lectura.opcionesPorId)[tipo]).toBe(nueva.nombre)
+  expect(lectura.fichas[0][tipo === 'marca' ? 'marcaId' : 'categoriaId']).toBe(opcion.id)
+})
+
+it('rechaza colisiones con nombres derivados, inactivos y la identidad original de una opción renombrada', async () => {
+  await insertar('catalogo:a', ingrediente('a'))
+  const opcion = await altaOpcionIngrediente(base, usuario, 'marca', 'Primera')
+  const otra = await altaOpcionIngrediente(base, usuario, 'marca', 'Reservada')
+  await editarOpcionIngrediente(base, usuario, 'marca', otra.id, 'Renombrada')
+  await (await base.registros.findOne(`marca:${otra.id}`).exec())!.incrementalPatch({
+    contenido: JSON.stringify({ ...otra, nombre: 'Renombrada', activa: false }),
+  })
+  for (const nombre of [' CAÑUELAS ', ' renombrada ', 'RESERVADA']) {
+    await expect(editarOpcionIngrediente(base, usuario, 'marca', opcion.id, nombre)).rejects.toThrow('otra')
+  }
+  expect((await leerCatalogos(base)).opcionesPorId.get(opcion.id)).toEqual(opcion)
+  await expect(editarOpcionIngrediente(base, usuario, 'marca', opcion.id, 'CANUELAS')).resolves.toMatchObject({ nombre: 'CANUELAS' })
+})
+
+it('valida nombres e IDs y conserva el estado de la opción editada', async () => {
+  const opcion = await altaOpcionIngrediente(base, usuario, 'categoria', 'Harinas')
+  for (const nombre of ['', '   ', ' Sin  categoría ']) {
+    await expect(editarOpcionIngrediente(base, usuario, 'categoria', opcion.id, nombre)).rejects.toThrow()
+  }
+  await expect(editarOpcionIngrediente(base, usuario, 'marca', opcion.id, 'Otra')).rejects.toThrow('disponible')
+  await expect(editarOpcionIngrediente(base, usuario, 'categoria', 'ausente', 'Otra')).rejects.toThrow('disponible')
+  const doc = (await base.registros.findOne(`categoria:${opcion.id}`).exec())!
+  const editado = doc.editado
+  const revision = doc.revision
+  await doc.incrementalPatch({
+    contenido: JSON.stringify({ ...opcion, activa: false, extra: { conservado: true } }),
+  })
+  expect(await editarOpcionIngrediente(base, 'editor', 'categoria', opcion.id, 'Mezclas'))
+    .toMatchObject({ activa: false, extra: { conservado: true } })
+  const guardado = (await base.registros.findOne(`categoria:${opcion.id}`).exec())!
+  expect(guardado.creado_por).toBe(usuario)
+  expect(guardado.editado_por).toBe('editor')
+  expect(guardado.editado).toBeGreaterThan(editado)
+  expect(guardado.revision).not.toBe(revision)
+})
+
+it('serializa renombrados que compiten por un nombre en la misma base', async () => {
+  const a = await altaOpcionIngrediente(base, usuario, 'marca', 'Primera')
+  const b = await altaOpcionIngrediente(base, usuario, 'marca', 'Segunda')
+  const resultados = await Promise.allSettled([
+    editarOpcionIngrediente(base, usuario, 'marca', a.id, 'Destino'),
+    editarOpcionIngrediente(base, usuario, 'marca', b.id, ' destino '),
+  ])
+  expect(resultados.map(({ status }) => status)).toEqual(['fulfilled', 'rejected'])
 })
 
 it('admite lugares históricos y exige distinción de sucursales para altas homónimas', async () => {

@@ -7,7 +7,7 @@ import { abrirBase, version, type Base, type Registro } from './base'
 import { registrosEjemplo } from './ejemplo'
 import { guardarFoto, type FotoLote } from './fotos'
 import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
-import { altaOpcionIngrediente, altaPuntoVenta, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
+import { altaOpcionIngrediente, altaPuntoVenta, editarOpcionIngrediente, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -184,6 +184,7 @@ interface Datos {
   base: Base
   catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>
   altaOpcion: (tipo: TipoOpcion, nombre: string) => ReturnType<typeof altaOpcionIngrediente>
+  editarOpcion: (tipo: TipoOpcion, id: string, nombre: string) => ReturnType<typeof editarOpcionIngrediente>
   recetas: Receta[]
   catalogo: ItemCatalogo[]
   puntos: PuntoVenta[]
@@ -239,6 +240,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
   const datos: Datos = {
     base, config, catalogos,
     altaOpcion: (tipo, nombre) => altaOpcionIngrediente(base, usuario, tipo, nombre),
+    editarOpcion: (tipo, id, nombre) => editarOpcionIngrediente(base, usuario, tipo, id, nombre),
     recetas: leer<Receta>('receta').map((receta) => ({ ...receta, foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
     puntos: leer<PuntoVenta>('punto'),
