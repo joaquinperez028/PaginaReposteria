@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { campoFicha } from '../components/FormProducto'
 import { SelectorFoto } from '../components/SelectorFoto'
 import { nuevoId, useDatos } from '../data/almacen'
@@ -9,7 +9,7 @@ import type { Unidad } from '../lib/costeo'
 type BorradorFila = {
   id: string
   nombre: string
-  marcaId: string
+  marca?: { id: string; nombre: string } | 'nueva'
   marcaNueva: string
   importe: string
   cantidad: string
@@ -24,7 +24,7 @@ const boton = 'inline-flex min-h-11 items-center justify-center rounded-xl borde
 const enlace = 'inline-flex min-h-11 items-center font-semibold text-frutilla underline'
 
 function nuevaFila(): BorradorFila {
-  return { id: nuevoId(), nombre: '', marcaId: '', marcaNueva: '', importe: '', cantidad: '', unidad: 'g' }
+  return { id: nuevoId(), nombre: '', marcaNueva: '', importe: '', cantidad: '', unidad: 'g' }
 }
 
 function numero(texto: string) {
@@ -43,11 +43,29 @@ export function AltaFotoLote() {
   const [error, setError] = useState('')
   const ocupacion = useRef(false)
   const estadoGuardado = useRef<HTMLParagraphElement>(null)
+  const focoAlConfirmar = useRef<HTMLElement>(null)
   const pendientes = filas.filter((fila) => fila.resultado?.estado !== 'guardada')
   const guardadas = filas.length - pendientes.length
 
+  useLayoutEffect(() => {
+    if (guardando) return
+    const anterior = focoAlConfirmar.current
+    focoAlConfirmar.current = null
+    if (anterior && document.activeElement === document.body) {
+      if (anterior.isConnected) anterior.focus()
+      else estadoGuardado.current?.focus()
+    }
+  }, [guardando])
+
   function editarFila(id: string, cambios: Partial<BorradorFila>) {
     setFilas((actuales) => actuales.map((fila) => fila.id === id ? { ...fila, ...cambios } : fila))
+  }
+
+  function quitarFila(indice: number) {
+    const fila = filas[indice]
+    const vecina = filas[indice + 1] ?? filas[indice - 1]
+    document.getElementById(`nombre-${vecina.id}`)?.focus()
+    setFilas((actuales) => actuales.filter(({ id }) => id !== fila.id))
   }
 
   async function elegirFoto(archivo: File) {
@@ -73,15 +91,16 @@ export function AltaFotoLote() {
       return
     }
     ocupacion.current = true
-    const botonGuardar = (evento.nativeEvent as SubmitEvent).submitter
+    const activo = document.activeElement
+    focoAlConfirmar.current = activo instanceof HTMLElement && evento.currentTarget.contains(activo) ? activo : null
     setGuardando(true)
     setConfirmado(true)
     setError('')
     try {
       const datos: FilaFotoLote[] = pendientes.map((fila) => {
-        const marca = fila.marcaId === 'nueva'
+        const marca = fila.marca === 'nueva'
           ? { nombre: fila.marcaNueva }
-          : catalogos.opcionesPorId.get(fila.marcaId)
+          : fila.marca
         return {
           id: fila.id, nombre: fila.nombre, marca,
           importe: numero(fila.importe), cantidad: numero(fila.cantidad), unidad: fila.unidad,
@@ -89,10 +108,6 @@ export function AltaFotoLote() {
         }
       })
       const resultados = new Map((await guardarLoteFoto(foto, datos)).map((resultado) => [resultado.id, resultado]))
-      if (document.activeElement === botonGuardar &&
-          pendientes.every((fila) => resultados.get(fila.id)?.estado === 'guardada')) {
-        estadoGuardado.current?.focus()
-      }
       setFilas((actuales) => actuales.map((fila) => {
         const resultado = resultados.get(fila.id)
         return resultado ? { ...fila, resultado } : fila
@@ -146,28 +161,31 @@ export function AltaFotoLote() {
               </article>
             }
             const errorFila = fila.resultado?.estado === 'fallida' ? fila.resultado.mensaje : undefined
-            const marcaYaNoDisponible = fila.marcaId && fila.marcaId !== 'nueva' &&
-              !catalogos.marcas.some((marca) => marca.id === fila.marcaId)
+            const marcaElegida = fila.marca === 'nueva' ? undefined : fila.marca
+            const marcaYaNoDisponible = marcaElegida && !catalogos.marcas.some(({ id }) => id === marcaElegida.id)
             return <fieldset key={fila.id} className={panel} disabled={guardando}
               aria-labelledby={`encabezado-${fila.id}`} aria-describedby={errorFila ? `error-${fila.id}` : undefined}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 id={`encabezado-${fila.id}`} className="m-0 text-base font-semibold">Ingrediente {indice + 1}</h3>
                 {!confirmado && filas.length > 1 && <button type="button" className={`${boton} text-frutilla`}
                   aria-label={`Quitar ingrediente ${indice + 1}`}
-                  onClick={() => setFilas((actuales) => actuales.filter(({ id }) => id !== fila.id))}>Quitar</button>}
+                  onClick={() => quitarFila(indice)}>Quitar</button>}
               </div>
               <label className={etiqueta}>Nombre
-                <input className={campoFicha} value={fila.nombre} onChange={(e) => editarFila(fila.id, { nombre: e.target.value })} />
+                <input id={`nombre-${fila.id}`} className={campoFicha} value={fila.nombre} onChange={(e) => editarFila(fila.id, { nombre: e.target.value })} />
               </label>
               <label className={etiqueta}>Marca (opcional)
-                <select className={campoFicha} value={fila.marcaId} onChange={(e) => editarFila(fila.id, { marcaId: e.target.value })}>
+                <select className={campoFicha} value={fila.marca === 'nueva' ? 'nueva' : marcaElegida?.id ?? ''} onChange={(e) => {
+                  const valor = e.target.value
+                  editarFila(fila.id, { marca: valor === 'nueva' ? valor : catalogos.marcas.find(({ id }) => id === valor) })
+                }}>
                   <option value="">Sin marca</option>
-                  {marcaYaNoDisponible && <option value={fila.marcaId}>Marca no disponible</option>}
+                  {marcaYaNoDisponible && <option value={marcaElegida.id}>{marcaElegida.nombre} (no disponible)</option>}
                   {catalogos.marcas.map((marca) => <option key={marca.id} value={marca.id}>{marca.nombre}</option>)}
                   <option value="nueva">Escribir otra marca</option>
                 </select>
               </label>
-              {fila.marcaId === 'nueva' && <label className={etiqueta}>Nombre de la marca
+              {fila.marca === 'nueva' && <label className={etiqueta}>Nombre de la marca
                 <input className={campoFicha} value={fila.marcaNueva} onChange={(e) => editarFila(fila.id, { marcaNueva: e.target.value })} />
               </label>}
               <label className={etiqueta}>Importe (UYU)
