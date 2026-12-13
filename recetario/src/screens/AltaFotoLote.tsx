@@ -142,7 +142,7 @@ export function AltaFotoLote() {
           <label className={etiqueta}>Comercio (opcional)
             <select className={campoFicha} value={puntoId} onChange={(e) => setPuntoId(e.target.value)}>
               <option value="">Sin comercio</option>
-              {puntos.map((punto) => <option key={punto.id} value={punto.id}>
+              {puntos.filter(p => !p.archivado || p.id === puntoId).map((punto) => <option key={punto.id} value={punto.id}>
                 {[punto.nombre, punto.localidad, punto.notas].filter(Boolean).join(' · ')}
               </option>)}
             </select>

@@ -93,7 +93,7 @@ Contiene **ingredientes** e **insumos** (consumibles y envases: bandejas, film, 
 
 ### Gestión de marcas y categorías de ingredientes
 
-- Desde Ingredientes → Gestionar marcas y categorías se consultan y renombran las opciones, incluidas las inactivas. Esta pantalla no modifica categorías de recetas ni de insumos y no ofrece bajas.
+- Desde Ingredientes → Gestionar marcas y categorías se consultan y renombran las opciones, incluidas las inactivas. Esta pantalla no modifica categorías de recetas ni de insumos. Las bajas y el archivo siguen el [contrato y despliegue de gestión](supabase/GESTION.md), con SQL preparado sin aplicar en producción.
 - `editarOpcionIngrediente` materializa las opciones derivadas bajo el mismo ID y cambia solo su nombre, conservando estado, campos adicionales y procedencia. No reescribe fichas: los textos históricos siguen siendo respaldo y las referencias resuelven el nombre vigente tras recargar.
 - La colisión se comprueba por tipo, con la normalización existente (NFC, espacios y mayúsculas), contra nombres vigentes activos/inactivos y el ID hash original reservado por otras opciones. Se conservan tildes y signos. Altas y renombrados comparten un Web Lock por base y tipo; dispositivos desconectados pueden producir duplicados con IDs distintos, que se conservan sin fusiones ni reasignaciones automáticas.
 - El editor conserva el borrador al fallar y el foco al guardar por teclado; sus campos no se reinicializan por actualizaciones de la proyección. No requiere migración de fichas, cambio de esquema RxDB ni cambios SQL/RLS.

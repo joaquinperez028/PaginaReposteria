@@ -298,7 +298,8 @@ export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string;
               </>}
               {hoja.tipo === 'catalogo' && <>
                 <ProductoFila item={hoja.item} insignia={<IconoCheck tam={18} />} />
-                {receta && <FormCantidad item={hoja.item} textoBoton={rafaga ? 'Agregar y seguir' : 'Agregar'} alConfirmar={(c, u) => agregar(hoja.item, c, u)} />}
+                {hoja.item.archivado && <p role="status">Este producto está archivado. Podés consultar su historial, pero no agregarlo a otra receta.</p>}
+                {receta && !hoja.item.archivado && <FormCantidad item={hoja.item} textoBoton={rafaga ? 'Agregar y seguir' : 'Agregar'} alConfirmar={(c, u) => agregar(hoja.item, c, u)} />}
                 <a href={`#/ingrediente/${hoja.item.id}`} className="text-frutilla underline">Ver ficha del producto</a>
                 <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Volver al escáner</button>
               </>}

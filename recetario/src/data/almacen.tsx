@@ -8,6 +8,8 @@ import { registrosEjemplo } from './ejemplo'
 import { guardarFoto, type FotoLote } from './fotos'
 import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type ResultadoFilaFotoLote } from './loteFoto'
 import { altaOpcionIngrediente, altaPuntoVenta, editarOpcionIngrediente, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
+import { consultarGestion, darBajaLocal, darBajaServidor, Error_Gestion, esBaja, estadoGestion, prepararRecetaPendiente, validarPuntoDisponible } from './gestion'
+import { supabase } from './cuentas'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -17,6 +19,7 @@ type Accion =
   | { tipo: 'actualizarPrecio'; itemId: string; precio: PrecioEnPunto; punto?: PuntoVenta; usarEnCosteo?: boolean }
   | { tipo: 'editarItem'; item: ItemCatalogo; editarEnvase: boolean; foto?: string | null }
   | { tipo: 'guardarReceta'; receta: Receta; cantidades: Record<string, number>; foto?: string | null }
+  | { tipo: 'resolverLinea'; recetaId: string; lineaId: string; reemplazo?: LineaReceta }
 
 export const USUARIO_LOCAL = 'local'
 const bases = new Map<string, Promise<Base>>()
@@ -74,6 +77,7 @@ export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLot
         await confirmarExistente(existente, ficha)
       } else {
         const validada = await validarAsignacionesIngrediente(base, ficha, false)
+        for (const precio of validada.precios) await validarPuntoDisponible(base, precio.puntoId)
         persistenciaFoto ??= guardarFoto(base, foto.datos, foto.id)
         await persistenciaFoto
         try {
@@ -88,6 +92,7 @@ export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLot
     } catch (error) {
       resultados.push({ id: fila.id, estado: 'fallida', mensaje: error instanceof Error_Fila_Foto || error instanceof Error_Opcion_Ingrediente
         ? error.message
+        : error instanceof Error_Gestion ? error.message
         : 'No se pudo guardar en el dispositivo. Volvé a intentar.' })
     }
   }
@@ -95,26 +100,52 @@ export async function guardarLoteFoto(base: Base, usuario: string, foto: FotoLot
 }
 
 export async function aplicar(base: Base, usuario: string, accion: Accion) {
+  return navigator.locks.request(`recetario-gestion:${base.db.name}`, () => aplicarAccion(base, usuario, accion))
+}
+
+async function aplicarAccion(base: Base, usuario: string, accion: Accion) {
   if (accion.tipo === 'agregarItem' || accion.tipo === 'editarItem') {
     const item = await validarAsignacionesIngrediente(base, accion.item, accion.tipo === 'editarItem')
     accion = { ...accion, item }
   }
   async function cambiar<T>(id: string, editar: (dato: T) => T) {
     const doc = await base.registros.findOne(id).exec()
-    if (!doc) throw new Error('El registro ya no está disponible.')
+    if (!doc || esBaja(doc)) throw new Error_Gestion('El registro fue eliminado y no se puede restaurar.')
     await doc.incrementalModify((actual: Registro) => ({
       ...actual, ...version(usuario, actual.editado),
       contenido: JSON.stringify(editar(JSON.parse(actual.contenido) as T)),
     }))
   }
   async function agregarLinea(recetaId: string, linea: LineaReceta) {
+    const item = await base.registros.findOne(`catalogo:${linea.itemId}`).exec()
+    if (!item || esBaja(item) || estadoGestion(item).archivado) throw new Error_Gestion('El ingrediente elegido dejó de estar disponible. Elegí otro; la receta sigue guardada.')
     await cambiar<Receta>(`receta:${recetaId}`, (receta) =>
       receta.lineas.some((actual) => actual.id === linea.id) ? receta : { ...receta, lineas: [...receta.lineas, linea] })
   }
   if ('punto' in accion && accion.punto) {
     await altaPuntoVenta(base, usuario, accion.punto)
   }
+  if (accion.tipo === 'agregarItem') {
+    for (const precio of accion.item.precios) await validarPuntoDisponible(base, precio.puntoId)
+  }
+  if (accion.tipo === 'actualizarPrecio') {
+    const actual = await base.registros.findOne(`catalogo:${accion.itemId}`).exec()
+    const item = actual && !esBaja(actual) ? JSON.parse(actual.contenido) as ItemCatalogo : undefined
+    await validarPuntoDisponible(base, accion.precio.puntoId, item?.precios.map(p => p.puntoId))
+  }
   switch (accion.tipo) {
+    case 'resolverLinea': {
+      const reemplazo = accion.reemplazo
+      if (reemplazo) {
+        const item = await base.registros.findOne(`catalogo:${reemplazo.itemId}`).exec()
+        if (!item || esBaja(item) || estadoGestion(item).archivado) throw new Error_Gestion('El reemplazo dejó de estar disponible. Elegí otro.')
+      }
+      await cambiar<Receta>(`receta:${accion.recetaId}`, receta => ({ ...receta,
+        lineas: receta.lineas.flatMap(linea => linea.id !== accion.lineaId ? [linea] : reemplazo
+          ? [{ ...reemplazo, id: linea.id, nota: reemplazo.nota ?? linea.nota }] : []),
+      }))
+      break
+    }
     case 'actualizarPrecio':
       await cambiar<ItemCatalogo>(`catalogo:${accion.itemId}`, (item) => ({
         ...item,
@@ -139,7 +170,7 @@ export async function aplicar(base: Base, usuario: string, accion: Accion) {
     }
     case 'editarItem': {
       const {
-        foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId,
+        foto: _foto, fotoId: _fotoId, precios: _precios, puntoPreferidoId: _puntoId, archivado: _archivado,
         presentacion: _presentacion, presentacionProvisional, contenidoNeto, contenidoNetoSinAsociar: _sinAsociar,
         ...campos
       } = accion.item
@@ -185,6 +216,7 @@ interface Datos {
   catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>
   altaOpcion: (tipo: TipoOpcion, nombre: string) => ReturnType<typeof altaOpcionIngrediente>
   editarOpcion: (tipo: TipoOpcion, id: string, nombre: string) => ReturnType<typeof editarOpcionIngrediente>
+  darBaja: (id: string) => Promise<'archivado' | 'eliminado'>
   recetas: Receta[]
   catalogo: ItemCatalogo[]
   puntos: PuntoVenta[]
@@ -235,13 +267,21 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
   if (!base || !lectura) return <p className="p-5" role="status">{error || 'Abriendo el recetario…'}</p>
   const { registros, catalogos } = lectura
   function leer<T>(tipo: string): T[] {
-    return registros.filter((doc) => doc.id.startsWith(`${tipo}:`)).map((doc) => JSON.parse(doc.contenido) as T)
+    return registros.filter((doc) => doc.id.startsWith(`${tipo}:`) && !esBaja(doc)).map((doc) => JSON.parse(doc.contenido) as T)
   }
+  const bajas = new Map(registros.filter(r => r.id.startsWith('catalogo:') && esBaja(r))
+    .map(r => [r.id.slice('catalogo:'.length), String(JSON.parse(r.contenido).nombre ?? 'Ingrediente eliminado')]))
   const datos: Datos = {
     base, config, catalogos,
     altaOpcion: (tipo, nombre) => altaOpcionIngrediente(base, usuario, tipo, nombre),
     editarOpcion: (tipo, id, nombre) => editarOpcionIngrediente(base, usuario, tipo, id, nombre),
-    recetas: leer<Receta>('receta').map((receta) => ({ ...receta, foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
+    async darBaja(id) {
+      if (!supabase || usuario === USUARIO_LOCAL) return darBajaLocal(base, usuario, id)
+      const consulta = await consultarGestion(base, id)
+      const resultado = await darBajaServidor(supabase, id, consulta.referencias.length > 0 || consulta.comprasPropias > 0)
+      return darBajaLocal(base, usuario, id, resultado)
+    },
+    recetas: leer<Receta>('receta').map((receta) => ({ ...prepararRecetaPendiente(receta, bajas), foto: receta.fotoId ? fotos[receta.fotoId] : receta.foto })),
     catalogo: leer<ItemCatalogo>('catalogo').map((item) => ({ ...item, foto: item.fotoId ? fotos[item.fotoId] : item.foto })),
     puntos: leer<PuntoVenta>('punto'),
     equipos: leer<Equipo>('equipo'),
@@ -261,7 +301,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
           return false
         }
         const mensaje = causa instanceof Error ? causa.message : ''
-        setError(causa instanceof Error_Envase || causa instanceof Error_Punto_Venta
+        setError(causa instanceof Error_Gestion || causa instanceof Error_Envase || causa instanceof Error_Punto_Venta
           || causa instanceof Error_Opcion_Ingrediente || mensaje === 'Ese código ya está en el catálogo.'
           ? mensaje
           : 'No se pudo guardar en el dispositivo. Volvé a intentar.')

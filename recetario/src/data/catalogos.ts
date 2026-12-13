@@ -7,6 +7,8 @@ export interface OpcionIngrediente {
   id: string
   nombre: string
   activa: boolean
+  archivado?: boolean
+  bajaDefinitiva?: boolean
 }
 
 function limpiar(texto?: string) {
@@ -34,6 +36,7 @@ function leer<T>(registros: readonly Registro[], prefijo: string): T[] {
 
 function opcionesPersistidas(registros: readonly Registro[], tipo: TipoOpcion) {
   const opciones = leer<OpcionIngrediente>(registros, tipo)
+    .map(opcion => opcion.bajaDefinitiva ? { ...opcion, activa: false } : opcion)
   const porId = new Map(opciones.map((opcion) => [opcion.id, opcion]))
   const porNombre = new Map(opciones.map((opcion) => [claveOpcion(tipo, opcion.nombre), opcion]))
   return { porId, porNombre }
@@ -42,7 +45,8 @@ function opcionesPersistidas(registros: readonly Registro[], tipo: TipoOpcion) {
 export async function proyectarCatalogos(registros: readonly Registro[]) {
   const marcas = opcionesPersistidas(registros, 'marca')
   const categorias = opcionesPersistidas(registros, 'categoria')
-  const fichas = leer<ItemCatalogo>(registros, 'catalogo')
+  const vigentes = registros.filter(r => !JSON.parse(r.contenido).bajaDefinitiva)
+  const fichas = leer<ItemCatalogo>(vigentes, 'catalogo')
   const ids = new Map<string, Promise<string>>()
 
   async function resolver(tipo: TipoOpcion, texto?: string, referencia?: string) {
@@ -75,7 +79,7 @@ export async function proyectarCatalogos(registros: readonly Registro[]) {
     return { ...ficha, marcaId, categoriaId }
   }))
   const activas = (opciones: Map<string, OpcionIngrediente>) =>
-    [...opciones.values()].filter(({ activa }) => activa)
+    [...opciones.values()].filter(({ activa, bajaDefinitiva }) => activa && !bajaDefinitiva)
       .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-UY') || a.id.localeCompare(b.id))
 
   return {
@@ -85,7 +89,7 @@ export async function proyectarCatalogos(registros: readonly Registro[]) {
     opcionesPorId: new Map([...marcas.porId, ...categorias.porId]),
     opcionesPorTipo: { marca: marcas.porId, categoria: categorias.porId },
     opcionesPorNombre: { marca: marcas.porNombre, categoria: categorias.porNombre },
-    puntos: leer<PuntoVenta>(registros, 'punto'),
+    puntos: leer<PuntoVenta>(vigentes, 'punto'),
   }
 }
 
@@ -188,7 +192,7 @@ export async function editarOpcionIngrediente(base: Base, usuario: string, tipo:
     const catalogos = await leerCatalogos(base)
     const opciones = catalogos.opcionesPorTipo[tipo]
     const anterior = opciones.get(id)
-    if (!anterior) throw new Error_Edicion_Opcion('La opción ya no está disponible.')
+    if (!anterior || anterior.bajaDefinitiva) throw new Error_Edicion_Opcion('La opción ya no está disponible.')
     const identidad = await idOpcion(tipo, normalizado)
     if ([...opciones.values()].some((otra) => otra.id !== id
       && (claveOpcion(tipo, otra.nombre) === normalizado || otra.id === identidad))) {
@@ -287,7 +291,7 @@ export async function editarPuntoVenta(base: Base, usuario: string, punto: Punto
   return navigator.locks.request(`recetario-puntos:${base.db.name}`, async () => {
     const nuevo = normalizarPunto(punto)
     const doc = await base.registros.findOne(`punto:${nuevo.id}`).exec()
-    if (!doc) throw new Error_Punto_Venta('El lugar ya no está disponible.')
+    if (!doc || JSON.parse(doc.contenido).bajaDefinitiva) throw new Error_Punto_Venta('El lugar ya no está disponible.')
     const puntos = leer<PuntoVenta>(await base.registros.find().exec(), 'punto')
     await doc.incrementalModify((registro: Registro) => {
       const actual = JSON.parse(registro.contenido) as PuntoVenta

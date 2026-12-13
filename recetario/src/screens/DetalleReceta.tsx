@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useDatos } from '../data/almacen'
 import { InsigniaEstado, Lista, Miniatura, Nota, Seccion } from '../components/comunes'
 import { BuscarCatalogo } from '../components/BuscarCatalogo'
@@ -17,6 +17,12 @@ export function DetalleReceta({ id }: { id?: string }) {
   const [buscar, setBuscar] = useState(false)
   const [verPasos, setVerPasos] = useState(false)
   const [editar, setEditar] = useState(false)
+  const [reemplazando, setReemplazando] = useState<string>()
+  const [resolviendo, setResolviendo] = useState(false)
+  const [resoluciones, setResoluciones] = useState(0)
+  useEffect(() => {
+    if (resoluciones > 0) document.querySelector<HTMLElement>('h1')?.focus()
+  }, [resoluciones])
 
   if (!receta) {
     return (
@@ -42,7 +48,7 @@ export function DetalleReceta({ id }: { id?: string }) {
     const partes = [
       `${numero(linea.cantidad)} ${linea.unidad === 'u' ? (linea.cantidad === 1 ? 'unidad' : 'unidades') : linea.unidad === 'l' ? 'L' : linea.unidad}`,
       merma > 0 ? `merma ${porcentaje(merma, 0)}` : null,
-      viejo && p ? `precio de hace ${diasDesde(p.fecha)} días` : nombrePunto(p?.puntoId),
+      viejo && p ? `precio de hace ${diasDesde(p.fecha)} días` : nombrePunto(p?.puntoId) ?? p?.puntoNombre ?? linea.puntoNombre,
     ].filter(Boolean)
     return (
       <a
@@ -80,7 +86,7 @@ export function DetalleReceta({ id }: { id?: string }) {
           <span className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tinta-suave">{receta.categoria}</span>
           <InsigniaEstado estado={receta.estado} />
         </div>
-        <h1 className="m-0 font-display text-[34px] font-semibold leading-[1.05]">{receta.nombre}</h1>
+        <h1 tabIndex={-1} className="m-0 font-display text-[34px] font-semibold leading-[1.05]">{receta.nombre}</h1>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-tinta-media [font-variant-numeric:tabular-nums]">
           <span>
             {receta.rendimiento.tipo === 'peso'
@@ -98,8 +104,27 @@ export function DetalleReceta({ id }: { id?: string }) {
 
       {receta.notas && <p className="mx-5 my-2 whitespace-pre-wrap text-sm text-tinta-media">{receta.notas}</p>}
 
+      {calc.pendientes.length > 0 && <section className="mx-4 mt-3 grid gap-3 rounded-2xl bg-aviso-fondo p-4 text-aviso" aria-label="Ingredientes pendientes">
+        <h2 tabIndex={-1} className="m-0 font-display text-2xl font-semibold">Costeo incompleto</h2>
+        <p className="m-0 text-sm">No hay un precio final confiable hasta resolver estas líneas. La receta y las cantidades siguen guardadas.</p>
+        {calc.pendientes.map(linea => <div key={linea.id} className="grid gap-2 border-t border-borde pt-3">
+          <p className="m-0 text-sm">{linea.pendiente?.nombre ?? 'Ingrediente no disponible'} · {numero(linea.cantidad)} {linea.unidad}. {linea.pendiente ? 'Fue eliminado antes de que esta receta terminara de sincronizar.' : 'No está disponible en este dispositivo.'}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="min-h-11 rounded-xl border border-borde-fuerte px-3 font-semibold" onClick={() => setReemplazando(linea.id)}>Reemplazar ingrediente</button>
+            <button type="button" aria-disabled={resolviendo} className="min-h-11 rounded-xl border border-borde-fuerte px-3 font-semibold" onClick={async () => {
+              if (resolviendo) return
+              const focoAnterior = document.activeElement
+              setResolviendo(true)
+              const ok = await despachar({ tipo: 'resolverLinea', recetaId: receta.id, lineaId: linea.id })
+              setResolviendo(false)
+              if (ok && (document.activeElement === focoAnterior || document.activeElement === document.body)) setResoluciones(n => n + 1)
+            }}>Quitar ingrediente <span className="solo-lector">{linea.pendiente?.nombre}</span></button>
+          </div>
+        </div>)}
+      </section>}
+
       {/* Tarjeta del precio: borde punteado tipo ticket. */}
-      <section className="mx-4 mt-3 flex flex-col gap-3.5 rounded-[22px] border-2 border-dashed border-cacao bg-tarjeta p-[18px]">
+      {!calc.pendientes.length && <section className="mx-4 mt-3 flex flex-col gap-3.5 rounded-[22px] border-2 border-dashed border-cacao bg-tarjeta p-[18px]">
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-semibold text-tinta-media">
             {elegido ? 'Tu precio por porción' : 'Precio sugerido por porción'}
@@ -148,11 +173,11 @@ export function DetalleReceta({ id }: { id?: string }) {
           Calcular de otra manera
         </button>
         <span className="text-center text-xs text-tinta-suave">Recargo, food cost propio, multiplicador o un precio a mano</span>
-      </section>
+      </section>}
 
       <section className="mx-4 mt-5 flex flex-col gap-2.5">
         <div className="numeros flex items-baseline justify-between">
-          <h2 className="m-0 font-display text-[22px] font-semibold">Costo de la receta</h2>
+          <h2 className="m-0 font-display text-[22px] font-semibold">{calc.pendientes.length ? 'Costo parcial de las líneas disponibles' : 'Costo de la receta'}</h2>
           <span className="text-xl font-medium">{costo(calc.total)}</span>
         </div>
         <div className="flex h-3.5 gap-0.5 overflow-hidden rounded-[7px]" role="img" aria-label="Reparto del costo">
@@ -241,7 +266,7 @@ export function DetalleReceta({ id }: { id?: string }) {
         )}
       </section>
 
-      {calcular && (
+      {calcular && !calc.pendientes.length && (
         <PanelCalcular
           costoPorcion={calc.costoPorcion}
           porciones={calc.porciones}
@@ -254,6 +279,11 @@ export function DetalleReceta({ id }: { id?: string }) {
         />
       )}
       {buscar && <BuscarCatalogo recetaId={receta.id} alCerrar={() => setBuscar(false)} />}
+      {reemplazando && <BuscarCatalogo recetaId={receta.id} lineaId={reemplazando} alCerrar={() => {
+        const enfocar = document.activeElement === document.body || document.querySelector('[role=dialog]')?.contains(document.activeElement)
+        setReemplazando(undefined)
+        if (enfocar) setResoluciones(n => n + 1)
+      }} />}
       {editar && <FormReceta inicial={receta} alCerrar={() => setEditar(false)} />}
     </div>
   )

@@ -123,8 +123,8 @@ export function ListaRecetas() {
               <InsigniaEstado estado={receta.estado} />
             </div>
             <div className="numeros flex flex-col items-end gap-0.5 text-right">
-              <span className="text-xs text-tinta-suave">Costo {costo(calc.costoPorcion)}</span>
-              {precio ? (
+              <span className="text-xs text-tinta-suave">{calc.pendientes.length ? 'Costeo incompleto' : `Costo ${costo(calc.costoPorcion)}`}</span>
+              {calc.pendientes.length ? <span className="text-sm font-semibold text-aviso">Resolver ingredientes</span> : precio ? (
                 <>
                   <span className="text-[22px] font-medium">{pesos(precio)}</span>
                   <span className="text-xs text-tinta-suave">FC {porcentaje(foodCost!)}</span>

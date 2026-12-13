@@ -6,13 +6,13 @@ import { FormCantidad } from './FormCantidad'
 import { IconoBuscar } from './Iconos'
 import { coincideProducto } from '../lib/catalogo'
 
-export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCerrar: () => void }) {
+export function BuscarCatalogo({ recetaId, lineaId, alCerrar }: { recetaId: string; lineaId?: string; alCerrar: () => void }) {
   const { catalogo, despachar } = useDatos()
   const [q, setQ] = useState('')
   const [elegido, setElegido] = useState<ItemCatalogo>()
 
   const resultados = useMemo(() => {
-    return catalogo.filter((i) => coincideProducto(i, q)).slice(0, 12)
+    return catalogo.filter((i) => !i.archivado && coincideProducto(i, q)).slice(0, 12)
   }, [catalogo, q])
 
   return (
@@ -20,14 +20,16 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
       {elegido ? (
         <FormCantidad
           item={elegido}
-          textoBoton="Agregar a la receta"
+          textoBoton={lineaId ? 'Reemplazar ingrediente' : 'Agregar a la receta'}
           secundario={
             <button type="button" onClick={() => setElegido(undefined)} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">
               Volver
             </button>
           }
           alConfirmar={async (cantidad, unidad) => {
-            if (await despachar({ tipo: 'agregarLinea', recetaId, linea: { id: nuevoId(), itemId: elegido.id, cantidad, unidad } })) alCerrar()
+            const linea = { id: lineaId ?? nuevoId(), itemId: elegido.id, cantidad, unidad }
+            if (await despachar(lineaId ? { tipo: 'resolverLinea', recetaId, lineaId, reemplazo: linea }
+              : { tipo: 'agregarLinea', recetaId, linea })) alCerrar()
           }}
         />
       ) : (
@@ -64,7 +66,7 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
             ))}
             {resultados.length === 0 && <li className="py-4 text-center text-tinta-suave">No está en el catálogo.</li>}
           </ul>
-          <a className="text-frutilla underline" href={`#/escanear?receta=${encodeURIComponent(recetaId)}&manual=1`}>Cargar producto sin código</a>
+          {!lineaId && <a className="text-frutilla underline" href={`#/escanear?receta=${encodeURIComponent(recetaId)}&manual=1`}>Cargar producto sin código</a>}
         </>
       )}
     </HojaInferior>

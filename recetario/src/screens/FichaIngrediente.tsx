@@ -10,7 +10,8 @@ import { IconoAtras, IconoEditar } from '../components/Iconos'
 import { costoAprovechable, unidadesCompatibles } from '../lib/costeo'
 import { costo, haceDias, numero, pesos, porcentaje } from '../lib/formato'
 import { diasDesde, masBarato, precioBase, precioParaCosteo, presentacionDe, unidadBase, usosDeItem } from '../lib/receta'
-import type { ItemCatalogo, PrecioEnPunto } from '../lib/tipos'
+import type { ItemCatalogo, PrecioEnPunto, PuntoVenta } from '../lib/tipos'
+import { BajaRegistro } from '../components/BajaRegistro'
 
 export function FichaIngrediente({ id }: { id?: string }) {
   const { catalogo, catalogos, recetas, equipos, puntos, config, despachar } = useDatos()
@@ -59,6 +60,9 @@ export function FichaIngrediente({ id }: { id?: string }) {
       </div>
 
       <section className="flex flex-col gap-2.5 px-5 pb-1 pt-5">
+        <BajaRegistro id={`catalogo:${item.id}`} nombre={item.nombre} archivado={item.archivado} alCompletar={() => {
+          window.location.hash = '#/ingredientes?baja=confirmada'
+        }} />
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-md bg-cacao px-2 py-0.5 text-xs font-semibold text-fondo">
             {item.tipo === 'insumo' ? 'Insumo' : 'Ingrediente'}
@@ -112,7 +116,8 @@ export function FichaIngrediente({ id }: { id?: string }) {
           <Lista>
             {precios.map((p) => {
               const precio = precioVisible(item, p)
-              const punto = puntos.find((x) => x.id === p.puntoId)
+              const punto: PuntoVenta | undefined = puntos.find((x) => x.id === p.puntoId)
+                ?? (p.puntoId && p.puntoNombre ? { id: p.puntoId, nombre: p.puntoNombre } : undefined)
               const nombrePunto = punto && [punto.nombre, punto.localidad, punto.notas].filter(Boolean).join(' · ')
               const dias = diasDesde(p.fecha)
               const viejo = dias > config.diasPrecioViejo

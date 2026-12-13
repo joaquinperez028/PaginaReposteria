@@ -70,6 +70,7 @@ export interface RecetaCalculada {
   minutosTotales: number
   /** Líneas sin precio cargado: el costo está incompleto. */
   sinPrecio: LineaCalculada[]
+  pendientes: LineaReceta[]
 }
 
 const suma = (xs: { costo: number }[]) => xs.reduce((t, x) => t + x.costo, 0)
@@ -106,6 +107,7 @@ export function calcularReceta(receta: Receta, catalogo: ItemCatalogo[], equipos
     costoPorcion: n > 0 ? total / n : 0,
     minutosTotales: receta.pasos.reduce((t, p) => t + p.minutos, 0),
     sinPrecio: lineas.filter((l) => !l.precio),
+    pendientes: receta.lineas.filter(linea => linea.pendiente || !catalogo.some(i => i.id === linea.itemId)),
   }
 }
 

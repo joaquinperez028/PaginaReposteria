@@ -39,11 +39,23 @@ const fotos: RxJsonSchema<Foto> = {
 
 const conflicto: RxConflictHandler<Registro> = {
   isEqual: (a, b) => a.revision === b.revision && a._deleted === b._deleted
-    && a.creado_por === b.creado_por,
+    && a.creado_por === b.creado_por && a.contenido === b.contenido,
   resolve: async ({ newDocumentState: local, realMasterState: remoto }) => {
+    const estadoRemoto = JSON.parse(remoto.contenido)
+    const estadoLocal = JSON.parse(local.contenido)
+    if (estadoRemoto.bajaDefinitiva || remoto._deleted) return remoto
+    if (estadoLocal.bajaDefinitiva) return { ...local, creado_por: remoto.creado_por }
+    // El servidor puede canonizar una referencia tardía manteniendo la revisión enviada.
+    if (local.revision === remoto.revision) return remoto
     const gana = local.editado > remoto.editado
       || (local.editado === remoto.editado && local.revision > remoto.revision)
-    return gana ? { ...local, creado_por: remoto.creado_por } : remoto
+    const elegido = gana ? { ...local, creado_por: remoto.creado_por } : remoto
+    if (estadoRemoto.archivado || estadoLocal.archivado) {
+      const dato = JSON.parse(elegido.contenido)
+      return { ...elegido, contenido: JSON.stringify({ ...dato, archivado: true,
+        ...((local.id.startsWith('marca:') || local.id.startsWith('categoria:')) ? { activa: false } : {}) }) }
+    }
+    return elegido
   },
 }
 

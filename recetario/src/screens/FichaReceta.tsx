@@ -73,6 +73,7 @@ export function FichaReceta({ id }: { id?: string }) {
       <section className="ficha-seccion">
         <h2>Ingredientes</h2>
         {calc.ingredientes.length ? <Tabla lineas={calc.ingredientes} conCostos={conCostos} /> : <p>Sin ingredientes cargados.</p>}
+        {calc.pendientes.map(linea => <p key={linea.id}>Pendiente: {linea.pendiente?.nombre ?? 'Ingrediente no disponible'} · {numero(linea.cantidad)} {linea.unidad}. Reemplazá o quitá la línea en la receta.</p>)}
       </section>
       {!!calc.insumos.length && <section className="ficha-seccion">
         <h2>Envases e insumos</h2>
@@ -81,7 +82,8 @@ export function FichaReceta({ id }: { id?: string }) {
       {conCostos && <section className="ficha-seccion ficha-totales">
         <h2>Costeo en UYU</h2>
         {calc.sinPrecio.length > 0 && <p>Costeo parcial. Hay productos sin precio cargado.</p>}
-        <dl>{totales.map(([nombre, valor]) => <div key={nombre}><dt>{nombre}</dt><dd>{valor}</dd></div>)}</dl>
+        {calc.pendientes.length ? <p>Costeo incompleto: faltan ingredientes. No hay un precio final confiable.</p>
+          : <dl>{totales.map(([nombre, valor]) => <div key={nombre}><dt>{nombre}</dt><dd>{valor}</dd></div>)}</dl>}
       </section>}
 
       <section className="ficha-seccion ficha-metodo">

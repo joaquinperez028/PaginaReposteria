@@ -4,6 +4,7 @@ import { map } from 'rxjs'
 import type { Base, Registro } from './base'
 import { comoDataUrl } from './fotos'
 import type { ItemCatalogo, Receta } from '../lib/tipos'
+import { esBaja } from './gestion'
 
 function fotoDe(registro: Registro) {
   if (!registro.id.startsWith('receta:') && !registro.id.startsWith('catalogo:')) return undefined
@@ -31,7 +32,7 @@ export function replicar(base: Base, cliente: SupabaseClient, usuario: string, l
     const resultado = await recibir(checkpoint, limite)
     await Promise.all(resultado.documents.map(async (registro) => {
       const id = fotoDe(registro)
-      if (registro._deleted || !id || await base.fotos.findOne(id).exec()) return
+      if (registro._deleted || esBaja(registro) || !id || await base.fotos.findOne(id).exec()) return
       const { data, error } = await fotos.download(`${id}.jpg`)
       if (error) throw error
       await base.fotos.incrementalUpsert({ id, datos: await comoDataUrl(data), subida: true })
@@ -46,7 +47,7 @@ export function replicar(base: Base, cliente: SupabaseClient, usuario: string, l
   push.handler = async (filas) => {
     const ids = new Set(filas.flatMap(({ newDocumentState }) => {
       const id = fotoDe(newDocumentState)
-      return !newDocumentState._deleted && id ? [id] : []
+      return !newDocumentState._deleted && !esBaja(newDocumentState) && id ? [id] : []
     }))
     await Promise.all([...ids].map(async (id) => {
       const foto = await base.fotos.findOne(id).exec()
@@ -61,7 +62,20 @@ export function replicar(base: Base, cliente: SupabaseClient, usuario: string, l
       }
       await foto.incrementalPatch({ subida: true })
     }))
-    return enviar(filas)
+    const conflictos = await enviar(filas)
+    // Los triggers pueden conservar una baja o anotar una línea pendiente.
+    // Confirmar el estado canónico evita dar por replicada una escritura rechazada.
+    const { data, error } = await cliente.from('recetario_registros').select('*').in('id', filas.map(f => f.newDocumentState.id))
+    if (error) throw error
+    const porId = new Map(conflictos.map(r => [r.id, r]))
+    for (const fila of data ?? []) {
+      const { _modified: _modificado, ...remoto } = fila
+      const local = filas.find(f => f.newDocumentState.id === remoto.id)!.newDocumentState
+      if (local.revision !== remoto.revision || local.contenido !== remoto.contenido || Boolean(local._deleted) !== remoto._deleted) {
+        porId.set(remoto.id, remoto)
+      }
+    }
+    return [...porId.values()]
   }
   return replica
 }

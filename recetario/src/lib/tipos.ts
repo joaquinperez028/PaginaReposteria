@@ -8,10 +8,12 @@ export interface PuntoVenta {
   localidad?: string
   mapsUrl?: string
   notas?: string
+  archivado?: boolean
 }
 
 export interface PrecioEnPunto {
   puntoId?: string
+  puntoNombre?: string
   /** Lo que se pagó por la presentación (ej. $99 por 900 ml). */
   precio: number
   /** Si en este punto se vende en otro tamaño que el habitual del producto. */
@@ -30,6 +32,7 @@ export interface EtiquetaProducto {
 
 export interface ItemCatalogo {
   id: string
+  archivado?: boolean
   tipo: 'ingrediente' | 'insumo'
   nombre: string
   marca?: string
@@ -73,7 +76,9 @@ export interface LineaReceta {
   unidad: Unidad
   merma?: number // si difiere de la del catálogo
   puntoId?: string // si difiere del preferido
+  puntoNombre?: string
   nota?: string
+  pendiente?: { motivo: 'ingredienteEliminado'; nombre: string }
 }
 
 export interface Paso {

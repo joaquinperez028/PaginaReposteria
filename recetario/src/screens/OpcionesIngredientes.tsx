@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BarraInferior } from '../components/BarraInferior'
 import { campoFicha } from '../components/FormProducto'
 import { useDatos } from '../data/almacen'
 import { Error_Edicion_Opcion, type OpcionIngrediente, type TipoOpcion } from '../data/catalogos'
+import { BajaRegistro } from '../components/BajaRegistro'
 
-function FilaOpcion({ tipo, opcion }: { tipo: TipoOpcion; opcion: OpcionIngrediente }) {
+function FilaOpcion({ tipo, opcion, alBaja }: { tipo: TipoOpcion; opcion: OpcionIngrediente; alBaja: (enfocar: boolean) => void }) {
   const { editarOpcion } = useDatos()
   const [editando, setEditando] = useState(false)
   const [nombre, setNombre] = useState(opcion.nombre)
@@ -74,22 +75,33 @@ function FilaOpcion({ tipo, opcion }: { tipo: TipoOpcion; opcion: OpcionIngredie
       </div>
     </form>}
     {aviso && <p className="m-0 text-sm text-pistacho-osc" role="status">{aviso}</p>}
+    <BajaRegistro id={`${tipo}:${opcion.id}`} nombre={opcion.nombre} archivado={opcion.archivado} alCompletar={alBaja} />
   </li>
 }
 
 export function OpcionesIngredientes() {
   const { catalogos } = useDatos()
+  const [bajas, setBajas] = useState(0)
+  const [bajaConfirmada, setBajaConfirmada] = useState(false)
+  useEffect(() => {
+    if (bajas) document.querySelector<HTMLElement>('h1')?.focus()
+  }, [bajas])
   return <main className="flex min-h-dvh flex-col gap-4 px-5 pb-28 pt-6">
     <a href="#/ingredientes" className="min-h-11 w-fit py-2 font-semibold text-frutilla">‹ Ingredientes</a>
-    <h1 className="m-0 font-display text-4xl font-semibold">Marcas y categorías</h1>
+    <h1 tabIndex={-1} className="m-0 font-display text-4xl font-semibold">Marcas y categorías</h1>
+    {bajaConfirmada && <p role="status" className="m-0 text-sm text-pistacho-osc">Baja confirmada.</p>}
     <p className="m-0 text-tinta-media">Consultá y cambiá los nombres que usás en tus ingredientes. El cambio se verá en todos los ingredientes asociados.</p>
     {(['marca', 'categoria'] as const).map((tipo) => {
       const opciones = [...catalogos.opcionesPorTipo[tipo].values()]
+        .filter(opcion => !opcion.bajaDefinitiva)
         .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-UY') || a.id.localeCompare(b.id))
       return <section key={tipo} className="grid gap-3" aria-labelledby={`titulo-${tipo}`}>
         <h2 id={`titulo-${tipo}`} className="m-0 font-display text-2xl font-semibold">{tipo === 'marca' ? 'Marcas' : 'Categorías'}</h2>
         {opciones.length ? <ul className="m-0 grid list-none gap-2 p-0">
-          {opciones.map((opcion) => <FilaOpcion key={opcion.id} tipo={tipo} opcion={opcion} />)}
+          {opciones.map((opcion) => <FilaOpcion key={opcion.id} tipo={tipo} opcion={opcion} alBaja={enfocar => {
+            setBajaConfirmada(true)
+            if (enfocar) setBajas(n => n + 1)
+          }} />)}
         </ul> : <p className="m-0 text-tinta-media">Todavía no hay {tipo === 'marca' ? 'marcas' : 'categorías'}. Podés agregarlas al cargar un ingrediente.</p>}
       </section>
     })}

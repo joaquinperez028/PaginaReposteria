@@ -135,7 +135,7 @@ export function CamposCompra({
             <option value="">Sin comercio</option>
             {puntoId && !lugares.some(({ id }) => id === puntoId) &&
               <option value={puntoId}>Comercio histórico</option>}
-            {lugares.map((p) => (
+            {lugares.filter(p => !p.archivado || p.id === puntoId).map((p) => (
               <option key={p.id} value={p.id}>
                 {[p.nombre, p.localidad, p.notas].filter(Boolean).join(' · ')}
               </option>
