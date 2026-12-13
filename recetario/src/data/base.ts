@@ -1,5 +1,6 @@
 import { createRxDatabase, type RxConflictHandler, type RxJsonSchema } from 'rxdb'
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
+import { esquemaConflictos, guardarConflicto, mismosDatos } from './conflictos'
 
 export interface Registro {
   id: string
@@ -37,15 +38,22 @@ const fotos: RxJsonSchema<Foto> = {
   required: ['id', 'datos', 'subida'],
 }
 
-const conflicto: RxConflictHandler<Registro> = {
+function crearResolvedor(conservar: (local: Registro, remoto: Registro) => Promise<unknown>, pendiente: (id: string) => Promise<boolean>): RxConflictHandler<Registro> { return {
   isEqual: (a, b) => a.revision === b.revision && a._deleted === b._deleted
     && a.creado_por === b.creado_por && a.contenido === b.contenido,
-  resolve: async ({ newDocumentState: local, realMasterState: remoto }) => {
+  resolve: async ({ newDocumentState: local, realMasterState: remoto, assumedMasterState: base }) => {
     const estadoRemoto = JSON.parse(remoto.contenido)
     const estadoLocal = JSON.parse(local.contenido)
+    const separado = await pendiente(local.id)
+    if ((separado || estadoRemoto.archivado || estadoRemoto.bajaDefinitiva || remoto._deleted)
+      && !estadoLocal.bajaDefinitiva && local.revision !== remoto.revision
+      && (!base || !mismosDatos(local, base)) && !mismosDatos(local, remoto)) {
+      await conservar(local, remoto)
+    }
     if (estadoRemoto.bajaDefinitiva || remoto._deleted) return remoto
     if (estadoLocal.bajaDefinitiva) return { ...local, creado_por: remoto.creado_por }
-    if (estadoRemoto.archivado && !estadoLocal.archivado) return remoto
+    if (separado) return remoto
+    if (estadoRemoto.archivado) return remoto
     // El servidor puede canonizar una referencia tardía manteniendo la revisión enviada.
     if (local.revision === remoto.revision) return remoto
     const gana = local.editado > remoto.editado
@@ -58,7 +66,7 @@ const conflicto: RxConflictHandler<Registro> = {
     }
     return elegido
   },
-}
+} }
 
 export function version(usuario: string, anterior = 0) {
   return { editado: Math.max(Date.now(), anterior + 1), revision: crypto.randomUUID(), editado_por: usuario }
@@ -66,11 +74,17 @@ export function version(usuario: string, anterior = 0) {
 
 export async function abrirBase(nombre: string, multiInstance = true) {
   const db = await createRxDatabase({ name: nombre, storage: getRxStorageDexie(), multiInstance })
-  const colecciones = await db.addCollections({
-    registros: { schema: registros, conflictHandler: conflicto },
+  const locales = await db.addCollections({
     fotos: { schema: fotos },
+    conflictos: { schema: esquemaConflictos },
   })
-  return { db, ...colecciones }
+  const colecciones = await db.addCollections({
+    registros: { schema: registros, conflictHandler: crearResolvedor(
+      (local, remoto) => guardarConflicto(locales.conflictos, local, remoto, 'archivoOEliminacionRemota'),
+      async id => (await locales.conflictos.find({ selector: { registroId: id, estado: 'pendiente' } }).exec()).length > 0,
+    ) },
+  })
+  return { db, ...locales, ...colecciones }
 }
 
 export type Base = Awaited<ReturnType<typeof abrirBase>>

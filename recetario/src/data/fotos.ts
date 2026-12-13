@@ -1,4 +1,23 @@
 import type { Base } from './base'
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+export async function asegurarFotoSubida(base: Base, cliente: SupabaseClient, id: string) {
+  const archivos = cliente.storage.from('recetario-fotos')
+  const foto = await base.fotos.findOne(id).exec()
+  if (foto?.subida) return
+  if (!foto) {
+    const existente = await archivos.exists(`${id}.jpg`)
+    if (existente.error || !existente.data) throw new Error('Falta la foto guardada de esta versión. El borrador se conserva.')
+    return
+  }
+  const blob = await (await fetch(foto.datos)).blob()
+  const { error } = await archivos.upload(`${id}.jpg`, blob, { contentType: 'image/jpeg', upsert: false })
+  if (error) {
+    const existente = await archivos.exists(`${id}.jpg`)
+    if (existente.error || !existente.data) throw error
+  }
+  await foto.incrementalPatch({ subida: true })
+}
 
 export type FotoLote = Readonly<{ id: string; datos: string }>
 

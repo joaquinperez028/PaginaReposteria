@@ -8,3 +8,8 @@
 - Los GET de PostgREST pueden reintentar automáticamente un HTTP 503. La lectura canónica posterior a una RPC usa `retry(false)` para liberar el lock local y comunicar el pendiente sin encadenar esperas; conserva la prueba de corte y sus aserciones, en vez de ocultar la espera aumentando el timeout.
 - Un ID GTIN eliminado sigue reservado por su tombstone. El formulario de recreación debe elegir su UUID alternativo estable y comprobar la ficha persistida mediante la ruta real; encontrar un documento eliminado nunca equivale a un alta exitosa.
 - Si Windows bloquea un script de pruebas local por su política de ejecución, ejecuta su contenido revisado como un scriptblock en PowerShell, sin cambiar la política del equipo. En los scripts, pasa arrays de argumentos a los helpers mediante su parámetro nombrado.
+
+- Antes de adoptar un archivo remoto, conserva duraderamente cualquier edición local pendiente con ambas versiones y su revisión. La prioridad del archivo no autoriza perder compras ni reactivar el registro; prueba el resolvedor con relojes adelantados y registros independientes.
+- Una comparación HTTP previa a una RPC no evita carreras. Exige CAS de las revisiones esperadas dentro del mismo bloqueo transaccional y rechaza sin mutación si cambiaron; los reintentos deben conservar instantáneas e historial.
+- Identifica un borrador por su versión local normalizada, no por cada comparación remota. Al descartarlo explícitamente conserva solo un marcador técnico para que un reintento no reconstruya sus datos.
+- Antes de un clic sintético en navegador, desplaza el control visible con scrollIntoView y delimita el selector a su ficha. Un control fuera del viewport es un fallo del ensayo; conserva las aserciones del flujo y corrige el desplazamiento.

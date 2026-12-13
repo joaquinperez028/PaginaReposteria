@@ -12,6 +12,7 @@ import { PuntosVenta } from './screens/PuntosVenta'
 import { FichaReceta } from './screens/FichaReceta'
 import { AltaFotoLote } from './screens/AltaFotoLote'
 import { OpcionesIngredientes } from './screens/OpcionesIngredientes'
+import { ConflictosGestion } from './screens/ConflictosGestion'
 
 /** Rutas con hash (#/receta/torta): funcionan sin servidor y sin conexión. */
 function useRuta() {
@@ -32,6 +33,8 @@ function Pantalla({ perfil, cerrar }: { perfil: Perfil | null; cerrar: () => voi
   const { partes, params } = useRuta()
   const [seccion, id, vista] = partes
   switch (seccion) {
+    case 'conflictos':
+      return <ConflictosGestion />
     case 'receta':
       return vista === 'ficha' ? <FichaReceta key={id} id={id} /> : <DetalleReceta key={id} id={id} />
     case 'escanear':

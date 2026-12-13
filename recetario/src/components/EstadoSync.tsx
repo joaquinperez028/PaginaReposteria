@@ -5,7 +5,7 @@ import { replicar } from '../data/replicacion'
 import { useEnLinea } from './comunes'
 
 export function EstadoSync({ perfil, alRevocar }: { perfil: Perfil | null; alRevocar: () => void }) {
-  const { base } = useDatos()
+  const { base, conflictos } = useDatos()
   const enLinea = useEnLinea()
   const [activo, setActivo] = useState(true)
   const [errorReplica, setErrorReplica] = useState(false)
@@ -82,9 +82,14 @@ export function EstadoSync({ perfil, alRevocar }: { perfil: Perfil | null; alRev
   else if (errorCuenta !== null || errorReplica) estado = 'Sincronización pausada · los cambios siguen guardados y se reintentarán'
   else if (activo) estado = 'Sincronizando…'
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-borde bg-tarjeta px-4 py-2 text-xs print:hidden">
+    <div className="border-b border-borde bg-tarjeta px-4 py-2 text-xs print:hidden">
+      {conflictos.length > 0 && <p className="m-0 pb-2" role="status"><a href="#/conflictos" className="font-semibold text-frutilla underline">
+        {conflictos.some(c => c.estado === 'pendiente') ? `Borradores en conflicto: ${conflictos.filter(c => c.estado === 'pendiente').length}. Revisar cambios conservados` : 'Consultar versiones conservadas'}
+      </a></p>}
+      <div className="flex items-center justify-between gap-3">
       <span role="status" className={errorReplica || errorCuenta !== null || !enLinea ? 'text-aviso' : 'text-tinta-media'}>{estado}</span>
       <a href="#/ajustes" className="flex min-h-8 shrink-0 items-center font-semibold text-frutilla">Espacio</a>
+      </div>
     </div>
   )
 }

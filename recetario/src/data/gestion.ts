@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ItemCatalogo, Receta } from '../lib/tipos'
 import { version, type Base, type Registro } from './base'
 import { proyectarCatalogos } from './catalogos'
+import { guardarConflicto, leerRemoto, mismosDatos } from './conflictos'
 
 export interface EstadoGestion { bajaDefinitiva?: boolean; archivado?: boolean }
 export const estadoGestion = (registro: Pick<Registro, 'contenido'>): EstadoGestion => JSON.parse(registro.contenido)
@@ -65,26 +66,48 @@ export async function darBajaLocal(base: Base, usuario: string, id: string): Pro
   })
 }
 
-export async function darBajaServidor(cliente: SupabaseClient, id: string, conservar: boolean): Promise<'archivado' | 'eliminado'> {
+export async function darBajaServidor(cliente: SupabaseClient, id: string, conservar: boolean, revisiones: Record<string, string | null>): Promise<'archivado' | 'eliminado'> {
   if (!navigator.onLine) throw new Error_Gestion('Conectate a internet para eliminar o archivar. La operación debe confirmarse en el servidor.')
-  const { data, error } = await cliente.rpc('recetario_baja', { registro_id: id, conservar })
+  const { data, error } = await cliente.rpc('recetario_baja_segura', { registro_id: id, conservar, revisiones_esperadas: revisiones })
+  if (error?.code === '40001') throw new Error_Gestion('Cambió una revisión antes de confirmar. Revisá los borradores conservados y volvé a comparar.')
   if (error) throw new Error_Gestion('No se pudo confirmar la baja en el servidor. Revisá la conexión y que la actualización de gestión esté instalada; no se eliminó en este dispositivo.')
   if (data !== 'archivado' && data !== 'eliminado') throw new Error_Gestion('El servidor no confirmó el resultado de la operación.')
   return data
 }
 
 export async function darBajaCompartida(base: Base, cliente: SupabaseClient, id: string): Promise<'archivado' | 'eliminado'> {
+  if (!navigator.onLine) throw new Error_Gestion('Conectate a internet para comprobar las revisiones y confirmar la baja. Los cambios locales siguen guardados.')
   return navigator.locks.request(`recetario-gestion:${base.db.name}`, async () => {
     const consulta = await consultarGestion(base, id)
-    const resultado = await darBajaServidor(cliente, id, consulta.referencias.length > 0 || consulta.comprasPropias > 0)
-    const { data, error } = await cliente.from('recetario_registros')
-      .select('id,contenido,editado,revision,creado_por,editado_por').eq('id', id).single().retry(false)
-    if (error || !data || data.id !== id) {
-      throw new Error_Gestion('El servidor confirmó la operación, pero falta recibir su estado. Sincronizá o volvé a confirmar; no se sobrescribieron los datos locales.')
+    const ids = [...new Set([id, ...consulta.referencias.map(r => r.registroId)])]
+    const pendientes = await base.conflictos.find({ selector: { estado: 'pendiente' } }).exec()
+    if (pendientes.some(c => ids.includes(c.registroId))) throw new Error_Gestion('Hay un borrador en conflicto. Revisalo antes de confirmar la baja.')
+    const locales = await base.registros.findByIds(ids).exec()
+    const revisiones: Record<string, string | null> = {}
+    let diferentes = false
+    for (const clave of ids) {
+      const remoto = await leerRemoto(cliente, clave), local = locales.get(clave)
+      revisiones[clave] = local?.revision ?? remoto?.revision ?? null
+      if (local && (!remoto || local.revision !== remoto.revision)) {
+        await guardarConflicto(base.conflictos, local.toJSON(), remoto, 'pendientesAntesDeBaja')
+        diferentes = true
+      }
     }
-    // No fabricar una versión local: el servidor puede conocer compras aún no recibidas.
-    const canonico: Registro = { id: data.id, contenido: data.contenido, editado: data.editado,
-      revision: data.revision, creado_por: data.creado_por, editado_por: data.editado_por }
+    if (diferentes) throw new Error_Gestion('La baja no se ejecutó: hay versiones distintas o cambios todavía sin subir. Ambas versiones quedaron en Borradores en conflicto.')
+    let resultado: 'archivado' | 'eliminado'
+    try { resultado = await darBajaServidor(cliente, id, consulta.referencias.length > 0 || consulta.comprasPropias > 0, revisiones) }
+    catch (error) {
+      if (error instanceof Error_Gestion && error.message.startsWith('Cambió una revisión')) {
+        for (const [clave, local] of locales) await guardarConflicto(base.conflictos, local.toJSON(), await leerRemoto(cliente, clave), 'carreraAntesDeBaja')
+      }
+      throw error
+    }
+    let canonico: Registro | null
+    try { canonico = await leerRemoto(cliente, id) }
+    catch { throw new Error_Gestion('El servidor confirmó la operación, pero falta recibir su estado. Sincronizá o reintentá; los datos locales siguen guardados.') }
+    if (!canonico) throw new Error_Gestion('El servidor confirmó la operación, pero falta recibir su estado. Sincronizá o reintentá; los datos locales siguen guardados.')
+    const actual = await base.registros.findOne(id).exec()
+    if (actual && locales.get(id)?.revision !== actual.revision && !mismosDatos(actual, canonico)) await guardarConflicto(base.conflictos, actual.toJSON(), canonico, 'edicionDuranteBaja')
     await base.registros.incrementalUpsert(canonico)
     return resultado
   })

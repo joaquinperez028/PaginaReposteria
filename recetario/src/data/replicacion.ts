@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { replicateSupabase } from 'rxdb/plugins/replication-supabase'
 import { map } from 'rxjs'
 import type { Base, Registro } from './base'
-import { comoDataUrl } from './fotos'
+import { asegurarFotoSubida, comoDataUrl } from './fotos'
 import type { ItemCatalogo, Receta } from '../lib/tipos'
 import { esBaja } from './gestion'
 
@@ -50,17 +50,7 @@ export function replicar(base: Base, cliente: SupabaseClient, usuario: string, l
       return !newDocumentState._deleted && !esBaja(newDocumentState) && id ? [id] : []
     }))
     await Promise.all([...ids].map(async (id) => {
-      const foto = await base.fotos.findOne(id).exec()
-      if (!foto) throw new Error('Falta la foto guardada en este dispositivo.')
-      if (foto.subida) return
-      const blob = await (await fetch(foto.datos)).blob()
-      const { error } = await fotos.upload(`${id}.jpg`, blob, { contentType: 'image/jpeg', upsert: false })
-      if (error) {
-        // Un corte puede ocurrir después de subir el archivo y antes de recibir la respuesta.
-        const existente = await fotos.exists(`${id}.jpg`)
-        if (existente.error || !existente.data) throw error
-      }
-      await foto.incrementalPatch({ subida: true })
+      await asegurarFotoSubida(base, cliente, id)
     }))
     const conflictos = await enviar(filas)
     // Los triggers pueden conservar una baja o anotar una línea pendiente.

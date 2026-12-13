@@ -20,23 +20,30 @@ function barrera() {
 }
 const ficha = () => JSON.parse(registrosEjemplo('local').find(r => r.id === 'catalogo:harina')!.contenido)
 
-it('adopta la compra remota y revisión canónica tras archivar, aunque el reloj local esté adelantado', async () => {
+it('rechaza archivar revisiones distintas y conserva compra remota y copia local con reloj adelantado', async () => {
   const local = await insertar('catalogo:revision', { ...ficha(), id: 'revision', precios: [] })
   await local.incrementalPatch({ editado: Number.MAX_SAFE_INTEGER - 5 })
   const compra = { precio: 123, fecha: '2026-12-13', puntoId: 'remoto' }
   const remoto = { ...local.toJSON(), editado: 42, revision: crypto.randomUUID(),
     contenido: JSON.stringify({ ...ficha(), id: 'revision', precios: [compra], archivado: true }), _modified: '2026-12-13T00:00:00Z' }
   vi.stubGlobal('navigator', { locks: navigator.locks, onLine: true })
+  let llamadasRpc = 0
   const cliente = createClient('http://prueba.invalid', 'clave-sintetica', {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: async entrada => new Response(JSON.stringify(String(entrada).includes('/rpc/') ? 'archivado' : remoto),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }) },
+    global: { fetch: async entrada => { if (String(entrada).includes('/rpc/')) llamadasRpc++
+      return new Response(JSON.stringify(String(entrada).includes('/rpc/') ? 'archivado' : remoto),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }) } },
   })
-  expect(await darBajaCompartida(base, cliente, local.id)).toBe('archivado')
+  await expect(darBajaCompartida(base, cliente, local.id)).rejects.toThrow('La baja no se ejecutó')
+  expect(llamadasRpc).toBe(0)
   const guardado = (await base.registros.findOne(local.id).exec())!
-  expect(JSON.parse(guardado.contenido).precios).toEqual([compra])
-  expect(guardado.revision).toBe(remoto.revision)
-  expect(guardado.editado).toBe(remoto.editado)
+  expect(JSON.parse(guardado.contenido).precios).toEqual([])
+  expect(guardado.revision).toBe(local.revision)
+  expect(guardado.editado).toBe(Number.MAX_SAFE_INTEGER - 5)
+  const conservados = await base.conflictos.find().exec()
+  expect(conservados).toHaveLength(1)
+  expect(JSON.parse(JSON.parse(conservados[0].remoto).contenido).precios).toEqual([compra])
+  expect(JSON.parse(conservados[0].local).editado).toBe(Number.MAX_SAFE_INTEGER - 5)
   const resuelto = await base.registros.conflictHandler.resolve({
     newDocumentState: { ...local.toJSON(), editado: Number.MAX_SAFE_INTEGER - 5, _deleted: false },
     realMasterState: { ...remoto, _deleted: false }, assumedMasterState: undefined,
@@ -53,14 +60,62 @@ it('adopta la compra remota y revisión canónica tras archivar, aunque el reloj
 it('no reconstruye ni versiona datos locales si falla la lectura canónica después de confirmar la RPC', async () => {
   const local = await insertar('catalogo:revision', { ...ficha(), id: 'revision', precios: [] })
   vi.stubGlobal('navigator', { locks: navigator.locks, onLine: true })
+  let confirmada = false
   const cliente = createClient('http://prueba.invalid', 'clave-sintetica', {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: async entrada => String(entrada).includes('/rpc/')
-      ? new Response(JSON.stringify('archivado'), { status: 200, headers: { 'Content-Type': 'application/json' } })
-      : new Response(JSON.stringify({ message: 'Corte sintético' }), { status: 503 }) },
+    global: { fetch: async entrada => {
+      if (String(entrada).includes('/rpc/')) { confirmada = true; return new Response(JSON.stringify('archivado'), { status: 200, headers: { 'Content-Type': 'application/json' } }) }
+      return confirmada ? new Response(JSON.stringify({ message: 'Corte sintético' }), { status: 503 })
+        : new Response(JSON.stringify(local.toJSON()), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    } },
   })
   await expect(darBajaCompartida(base, cliente, local.id)).rejects.toThrow('falta recibir su estado')
   expect((await base.registros.findOne(local.id).exec())!.toJSON()).toEqual(local.toJSON())
+})
+
+it('archiva cuando las revisiones pertinentes están confirmadas y envía sus expectativas al servidor', async () => {
+  const local = await insertar('catalogo:revision', { ...ficha(), id: 'revision', precios: [{ precio: 25, fecha: '2026-12-13' }] })
+  let servidor = local.toJSON(), llamadas = 0
+  vi.stubGlobal('navigator', { locks: navigator.locks, onLine: true })
+  const cliente = createClient('http://prueba.invalid', 'clave-sintetica', { auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (entrada, opciones) => {
+      if (String(entrada).includes('/rpc/')) {
+        const pedido = JSON.parse(String(opciones?.body))
+        expect(pedido.revisiones_esperadas).toEqual({ [local.id]: local.revision })
+        servidor = { ...servidor, revision: crypto.randomUUID(), contenido: JSON.stringify({ ...JSON.parse(servidor.contenido), archivado: true }) }
+        llamadas++
+        return new Response(JSON.stringify('archivado'), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify(servidor), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    } },
+  })
+  expect(await darBajaCompartida(base, cliente, local.id)).toBe('archivado')
+  expect(llamadas).toBe(1)
+  expect((await base.registros.findOne(local.id).exec())!.revision).toBe(servidor.revision)
+  expect(JSON.parse((await base.registros.findOne(local.id).exec())!.contenido).precios[0].precio).toBe(25)
+  expect(await base.conflictos.find().exec()).toHaveLength(0)
+})
+
+it('conserva el borrador cuando CAS rechaza una carrera después de la comprobación HTTP', async () => {
+  const local = await insertar('catalogo:revision', { ...ficha(), id: 'revision', precios: [{ precio: 25, fecha: '2026-12-13' }] })
+  let servidor = local.toJSON()
+  vi.stubGlobal('navigator', { locks: navigator.locks, onLine: true })
+  const cliente = createClient('http://prueba.invalid', 'clave-sintetica', { auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async (entrada, opciones) => {
+      if (String(entrada).includes('/rpc/')) {
+        expect(JSON.parse(String(opciones?.body)).revisiones_esperadas[local.id]).toBe(local.revision)
+        servidor = { ...servidor, revision: crypto.randomUUID(), contenido: JSON.stringify({ ...JSON.parse(servidor.contenido), precios: [{ precio: 90, fecha: '2026-12-13' }] }) }
+        return new Response(JSON.stringify({ code: '40001', message: 'Cambió la revisión' }), { status: 409 })
+      }
+      return new Response(JSON.stringify(servidor), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    } },
+  })
+  await expect(darBajaCompartida(base, cliente, local.id)).rejects.toThrow('Cambió una revisión')
+  expect(JSON.parse(servidor.contenido).archivado).toBeUndefined()
+  expect((await base.registros.findOne(local.id).exec())!.toJSON()).toEqual(local.toJSON())
+  const [copia] = await base.conflictos.find().exec()
+  expect(JSON.parse(JSON.parse(copia.local).contenido).precios[0].precio).toBe(25)
+  expect(JSON.parse(JSON.parse(copia.remoto).contenido).precios[0].precio).toBe(90)
 })
 
 it('elige un UUID estable para el formulario al recrear un GTIN y rechaza éxito frente al ID eliminado', async () => {

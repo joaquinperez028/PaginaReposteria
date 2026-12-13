@@ -10,6 +10,7 @@ import { coincideAltaFoto, Error_Fila_Foto, fichaDeFila, type FilaFotoLote, type
 import { altaOpcionIngrediente, altaPuntoVenta, editarOpcionIngrediente, editarPuntoVenta, Error_Opcion_Ingrediente, Error_Punto_Venta, proyectarCatalogos, validarAsignacionesIngrediente, type TipoOpcion } from './catalogos'
 import { darBajaCompartida, darBajaLocal, Error_Gestion, esBaja, estadoGestion, prepararRecetaPendiente, validarPuntoDisponible } from './gestion'
 import { supabase } from './cuentas'
+import { aplicarVersionLocal, descartarBorrador, recuperarComoNuevo, type ConflictoGestion } from './conflictos'
 
 const config: Configuracion = { foodCostObjetivo: 0.3, recargoRapido: 0.7, diasPrecioViejo: 30 }
 type Accion =
@@ -233,6 +234,9 @@ async function aplicarAccion(base: Base, usuario: string, accion: Accion) {
 
 interface Datos {
   base: Base
+  conflictos: ConflictoGestion[]
+  fotos: Readonly<Record<string, string>>
+  resolverConflicto: (id: string, accion: 'aplicar' | 'descartar' | 'recuperar', nombre?: string, codigo?: string, revisionEsperada?: string) => Promise<unknown>
   catalogos: Awaited<ReturnType<typeof proyectarCatalogos>>
   altaOpcion: (tipo: TipoOpcion, nombre: string) => ReturnType<typeof altaOpcionIngrediente>
   editarOpcion: (tipo: TipoOpcion, id: string, nombre: string) => ReturnType<typeof editarOpcionIngrediente>
@@ -256,6 +260,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
     catalogos: Datos['catalogos']
   }>()
   const [fotos, setFotos] = useState<Record<string, string>>({})
+  const [conflictos, setConflictos] = useState<ConflictoGestion[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -275,6 +280,7 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
       }))
       subs.push(base.fotos.find().$.subscribe((docs) =>
         setFotos(Object.fromEntries(docs.map((doc) => [doc.id, doc.datos])))))
+      subs.push(base.conflictos.find().$.subscribe(docs => setConflictos(docs.filter(doc => doc.estado !== 'descartado').map(doc => doc.toJSON()))))
     }).catch(() => {
       if (vigente) setError('No pudimos abrir el almacenamiento del dispositivo. Volvé a cargar Recetario.')
     })
@@ -292,7 +298,13 @@ export function ProveedorDatos({ usuario, children }: { usuario: string; childre
   const bajas = new Map(registros.filter(r => r.id.startsWith('catalogo:') && esBaja(r))
     .map(r => [r.id.slice('catalogo:'.length), String(JSON.parse(r.contenido).nombre ?? 'Ingrediente eliminado')]))
   const datos: Datos = {
-    base, config, catalogos,
+    base, config, catalogos, conflictos, fotos,
+    resolverConflicto: (id, accion, nombre = '', codigo, revisionEsperada) => {
+      const cliente = usuario === USUARIO_LOCAL ? null : supabase
+      if (accion === 'aplicar') return aplicarVersionLocal(base, cliente, id, usuario, revisionEsperada)
+      if (accion === 'descartar') return descartarBorrador(base, cliente, id)
+      return recuperarComoNuevo(base, id, usuario, nombre, codigo)
+    },
     altaOpcion: (tipo, nombre) => altaOpcionIngrediente(base, usuario, tipo, nombre),
     editarOpcion: (tipo, id, nombre) => editarOpcionIngrediente(base, usuario, tipo, id, nombre),
     async darBaja(id) {

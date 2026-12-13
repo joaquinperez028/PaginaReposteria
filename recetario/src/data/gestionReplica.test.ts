@@ -62,6 +62,8 @@ it('acepta el estado canónico pendiente y sincroniza otro registro sin resucita
     expect(JSON.parse((await base.registros.findOne('receta:tardia').exec())!.contenido).lineas[0].pendiente)
       .toEqual({ motivo: 'ingredienteEliminado', nombre: 'Ingrediente eliminado' })
     expect(maestro.has('punto:independiente')).toBe(true)
+    const copias = await base.conflictos.find().exec()
+    expect(copias.some(c => c.registroId === 'catalogo:baja' && JSON.parse(JSON.parse(c.local).contenido).nombre === 'Edición vieja')).toBe(true)
   } finally {
     await cancelar?.()
     await base.db.remove()
