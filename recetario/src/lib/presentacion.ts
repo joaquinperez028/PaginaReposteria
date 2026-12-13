@@ -32,7 +32,7 @@ const NOMBRE: Record<Unidad, [string, string]> = {
   g: ['g', 'g'],
   kg: ['kg', 'kg'],
   ml: ['ml', 'ml'],
-  l: ['l', 'l'],
+  l: ['L', 'L'],
   u: ['unidad', 'unidades'],
 }
 

@@ -110,8 +110,8 @@ function Tabla({ lineas, conCostos }: { lineas: LineaCalculada[]; conCostos: boo
     <tbody>{lineas.map(({ linea, item, precio, costo: usado }) => <tr key={linea.id}>
       <td>{item.nombre}{linea.nota && <small>{linea.nota}</small>}</td>
       <td>{numero(linea.cantidad)}</td>
-      <td>{linea.unidad}</td>
-      {conCostos && <><td>{precio ? `${costo(precioBase(item, precio))}/${unidadBase(item)}` : '—'}</td><td>{precio ? costo(usado) : '—'}</td></>}
+      <td>{linea.unidad === 'l' ? 'L' : linea.unidad}</td>
+      {conCostos && <><td>{precio ? `${costo(precioBase(item, precio))}/${unidadBase(item) === 'l' ? 'L' : unidadBase(item)}` : '—'}</td><td>{precio ? costo(usado) : '—'}</td></>}
     </tr>)}</tbody>
   </table>
 }
