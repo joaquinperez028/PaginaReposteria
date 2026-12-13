@@ -32,7 +32,6 @@ export function FichaIngrediente({ id }: { id?: string }) {
   const usos = usosDeItem(item.id, recetas, catalogo, equipos)
   const precios = [...item.precios].sort((a, b) => precioBase(item, a) - precioBase(item, b))
   const base = unidadBase(item)
-  const unidad = { kg: 'kg', l: 'litro', u: 'unidad' }[base]
   const precioUsado = usado && precioVisible(item, usado)
   const enEdicion = hoja?.precio
 
@@ -86,7 +85,7 @@ export function FichaIngrediente({ id }: { id?: string }) {
               {precioUsado.referencia && <span className="text-sm opacity-80">{precioUsado.referencia}</span>}
               {item.merma > 0 && (
                 <span className="font-sans text-sm opacity-80">
-                  {pesos(costoAprovechable(precioBase(item, usado), item.merma))} por {unidad} aprovechable
+                  {pesos(costoAprovechable(precioBase(item, usado), item.merma))} por {precioUsado.unidad} aprovechable
                 </span>
               )}
             </>
