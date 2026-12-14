@@ -8,7 +8,7 @@ const perfilKey = `recetario-perfil-${url}`
 export const supabase = url && clavePublica ? createClient(url, clavePublica, {
   auth: { storageKey: authKey },
   global: {
-    headers: { 'x-client-info': 'recetario-gestion/1' },
+    headers: { 'X-Client-Info': 'recetario-gestion/1' },
     fetch: (entrada, opciones) => {
       const tiempo = AbortSignal.timeout(12_000)
       const original = opciones?.signal

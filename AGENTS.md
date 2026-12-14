@@ -1,5 +1,10 @@
 # Lecciones aprendidas
 
+- En PowerShell cita los refs de Orca como `'@e21'`: un ref sin comillas puede interpretarse como splatting y perder el argumento.
+- Al importar dependencias preempaquetadas de Vite desde un ensayo `orca eval`, comprueba sus exports: un módulo CommonJS puede exponer solo `default`, aunque el código fuente use imports nombrados.
+- En Windows PowerShell usa las sobrecargas de .NET disponibles: `String.Replace` admite dos argumentos, no un contador de reemplazos. Para una inserción única usa un parche contextual.
+- Al personalizar la cabecera del protocolo Supabase, usa `X-Client-Info`, el mismo casing que el valor predeterminado del SDK. Una clave adicional en minúsculas puede combinar ambos valores en HTTP y romper una comparación exacta de RLS; verifica la cabecera efectiva y una operación autenticada real.
+
 - Antes de usar datos de ejemplo como fixture de una prueba nueva, comprueba que contienen las referencias que vas a afirmar. Una compra en un lugar no implica `puntoPreferidoId`: crea una ficha sintética explícita para probar esa preferencia y conserva las aserciones del comportamiento.
 - Al pasar JavaScript a `orca eval` desde PowerShell, usa un argumento exterior con comillas dobles y literales JavaScript con comillas simples; evita comillas dobles interiores que PowerShell puede quitar al invocar el ejecutable.
 - Al reemplazar una línea pendiente, conserva su ID y nota aunque cambien el ingrediente, la cantidad y la unidad. Verifica el reemplazo y la eliminación por separado para detectar pérdida de contexto.

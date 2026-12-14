@@ -27,6 +27,15 @@ it('conserva escrituras y fotos locales al reabrir Dexie', async () => {
 
 const url = process.env.RECETARIO_TEST_SUPABASE_URL
 const key = process.env.RECETARIO_TEST_SUPABASE_SERVICE_KEY
+if (url) {
+  const endpoint = new URL(url)
+  const qaRef = process.env.RECETARIO_TEST_SUPABASE_QA_REF
+  if (endpoint.hostname === 'flqffzxxouzdjxdlcltf.supabase.co'
+    || (!['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
+      && !(qaRef === 'havjchqeygtvxcxggmez' && endpoint.origin === `https://${qaRef}.supabase.co`))) {
+    throw new Error('Las integraciones solo permiten Supabase local o el proyecto QA explícito.')
+  }
+}
 describe.skipIf(!url || !key)('plugin oficial con Supabase local', () => {
   it('reintenta una subida fallida antes de confirmar el registro con foto', async () => {
     let subidas = 0
@@ -108,7 +117,8 @@ describe.skipIf(!url || !key)('plugin oficial con Supabase local', () => {
       await sincronizar(a)
       await sincronizar(b)
       for (const base of [a, b]) {
-        expect((await base.registros.findOne(id).exec())?.contenido).toBe('{"valor":2}')
+        // PostgreSQL serializa el JSON canónico con espacios; se compara el objeto completo.
+        expect(JSON.parse((await base.registros.findOne(id).exec())!.contenido)).toEqual({ valor: 2 })
       }
       await (await a.registros.findOne(id).exec())!.incrementalModify((doc: Registro) => ({
         ...doc, ...version(usuario, doc.editado), _deleted: true,

@@ -1,5 +1,17 @@
--- SOLO en Supabase aislado y vacío, después de ambas migraciones; siempre rollback.
+-- SOLO en Supabase aislado y vacío, después de las tres migraciones; siempre rollback.
 begin;
+
+-- La tercera migración exige CAS y revoca la RPC anterior. Solo adapta la entrada:
+-- las fixtures y aserciones de bajas, referencias y conservación siguen intactas.
+create function pg_temp.bajaGestion(registroId text) returns text
+language sql as $$
+  select public.recetario_baja_segura(registroId,
+    jsonb_build_object(registroId, null) ||
+    coalesce((select jsonb_object_agg(id, revision::text) from public.recetario_registros), '{}'::jsonb))
+$$;
+do $$ begin
+  assert not has_function_privilege('authenticated', 'public.recetario_baja(text,boolean)', 'EXECUTE'), 'RPC anterior revocada';
+end $$;
 do $$ begin
   assert public.recetario_clave(E'\t CaÑuElAs \n') = 'cañuelas', 'Normaliza espacios de los extremos';
   assert public.recetario_clave(U&'\00A0CAN\0303UELAS\FEFF') = 'cañuelas', 'NFC y espacios Unicode coinciden con el cliente';
@@ -19,7 +31,7 @@ insert into public.recetario_registros(id, contenido, editado, revision, creado_
 do $$
 declare resultado text; dato jsonb; opcion_id text;
 begin
-  resultado := public.recetario_baja('catalogo:libre');
+  resultado := pg_temp.bajaGestion('catalogo:libre');
   assert resultado = 'eliminado', 'Una ficha libre debe eliminarse';
   select contenido::jsonb into dato from public.recetario_registros where id = 'catalogo:libre';
   assert dato = '{"id":"libre","nombre":"Ingrediente sintético","bajaDefinitiva":true}'::jsonb, 'El tombstone debe ser mínimo';
@@ -27,18 +39,18 @@ begin
   update public.recetario_registros set contenido = '{"id":"libre","tipo":"ingrediente","nombre":"Resucitado","precios":[]}', editado = 9007199254740000, revision = gen_random_uuid() where id = 'catalogo:libre';
   select contenido::jsonb into dato from public.recetario_registros where id = 'catalogo:libre';
   assert dato ->> 'bajaDefinitiva' = 'true', 'La edición antigua no puede resucitar';
-  assert public.recetario_baja('catalogo:comprado') = 'archivado', 'Las compras conocidas se conservan';
+  assert pg_temp.bajaGestion('catalogo:comprado') = 'archivado', 'Las compras conocidas se conservan';
   begin
     update public.recetario_registros set _deleted = true where id = 'catalogo:comprado';
     raise exception 'Permitió saltarse la RPC';
   exception when insufficient_privilege then null;
   end;
-  assert public.recetario_baja('punto:libre') = 'archivado', 'La compra referencia al lugar';
+  assert pg_temp.bajaGestion('punto:libre') = 'archivado', 'La compra referencia al lugar';
   update public.recetario_registros set contenido = '{"id":"libre","nombre":"Editado por cliente viejo"}', revision = gen_random_uuid() where id = 'punto:libre';
   select contenido::jsonb into dato from public.recetario_registros where id = 'punto:libre';
   assert dato ->> 'archivado' = 'true', 'No puede desarchivar';
   select contenido::jsonb ->> 'marcaId' into opcion_id from public.recetario_registros where id = 'catalogo:comprado';
-  assert public.recetario_baja('marca:' || opcion_id) = 'archivado', 'Materializa y archiva la opción derivada al mismo ID';
+  assert pg_temp.bajaGestion('marca:' || opcion_id) = 'archivado', 'Materializa y archiva la opción derivada al mismo ID';
 end;
 $$;
 
@@ -64,7 +76,7 @@ $$;
 insert into public.recetario_registros(id, contenido, editado, revision, creado_por, editado_por) values
  ('catalogo:referenciado', '{"id":"referenciado","tipo":"ingrediente","nombre":"Referenciado","precios":[]}', 3, gen_random_uuid(), auth.uid(), auth.uid()),
  ('receta:primera', '{"id":"primera","lineas":[{"id":"linea","itemId":"referenciado","cantidad":1,"unidad":"g"}],"pasos":[]}', 3, gen_random_uuid(), auth.uid(), auth.uid());
-do $$ begin assert public.recetario_baja('catalogo:referenciado') = 'archivado'; end $$;
+do $$ begin assert pg_temp.bajaGestion('catalogo:referenciado') = 'archivado'; end $$;
 
 -- Cliente anterior: no recibe payloads nuevos incompatibles y no puede escribir.
 select set_config('request.headers', '{}', true);
@@ -72,7 +84,7 @@ do $$
 begin
   assert not exists(select 1 from public.recetario_registros), 'RLS exige cliente compatible';
   begin
-    perform public.recetario_baja('punto:independiente');
+    perform pg_temp.bajaGestion('punto:independiente');
     raise exception 'La RPC permitió un cliente anterior';
   exception when insufficient_privilege then null;
   end;
@@ -88,7 +100,7 @@ select set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-0000000
 do $$ begin
   assert not exists(select 1 from public.recetario_registros), 'Un no miembro no lee';
   begin
-    perform public.recetario_baja('punto:independiente');
+    perform pg_temp.bajaGestion('punto:independiente');
     raise exception 'La RPC permitió un no miembro';
   exception when insufficient_privilege then null;
   end;

@@ -22,7 +22,7 @@ try {
     alter table storage.objects enable row level security;
     create publication supabase_realtime;
   `)
-  for (const archivo of ['migrations/202611270001_recetario.sql', 'migrations/202612130001_gestion.sql', 'tests/gestion.sql', 'migrations/202612130002_conflictos.sql', 'tests/conflictos.sql']) {
+  for (const archivo of ['migrations/202611270001_recetario.sql', 'migrations/202612130001_gestion.sql', 'migrations/202612130002_conflictos.sql', 'tests/gestion.sql', 'tests/conflictos.sql']) {
     await db.exec(await readFile(resolve('supabase', archivo), 'utf8'))
     if (archivo === 'migrations/202611270001_recetario.sql') await db.exec(`
       insert into public.recetario_registros(id, contenido, editado, revision, creado_por, editado_por, _deleted)
