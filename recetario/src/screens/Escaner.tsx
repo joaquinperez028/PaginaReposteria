@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { nuevoId, useDatos } from '../data/almacen'
+import { resolverSugerenciaIngrediente, type Error_Opcion_Ingrediente } from '../data/catalogos'
 import { Miniatura } from '../components/comunes'
 import { FormCantidad } from '../components/FormCantidad'
 import { IconoCamara, IconoCambiarCamara, IconoCerrar, IconoCheck, IconoLinterna, IconoTeclado } from '../components/Iconos'
 import { avisarDeteccion, leerDeImagen, useLectorCodigos } from '../escaner/lector'
-import { buscarProductoEnFuentes, type ResultadoProducto } from '../escaner/buscarProducto'
-import { CamposCompra, type DatosCompra } from '../components/FormCompra'
+import { buscarProductoEnFuentes, type ConsultaProducto, type ResultadoProducto } from '../escaner/buscarProducto'
+import { FormProducto, type SugerenciasProducto } from '../components/FormProducto'
+import { claveCodigo, codigoInterno, codigoNormalizado } from '../lib/codigo'
 import type { Unidad } from '../lib/costeo'
 import { textoPresentacion } from '../lib/presentacion'
 import { pesos } from '../lib/formato'
@@ -15,61 +17,121 @@ import type { ItemCatalogo, PuntoVenta } from '../lib/tipos'
 type Hoja =
   | { tipo: 'catalogo'; codigo: string; item: ItemCatalogo }
   | { tipo: 'buscando'; codigo: string }
-  | { tipo: 'nuevo'; codigo: string; resultados: ResultadoProducto[]; pendiente: boolean }
-  | { tipo: 'manual' }
+  | {
+    tipo: 'nuevo'; codigo: string; resultado?: ResultadoProducto; sugerencias?: SugerenciasProducto; aviso?: string; interno?: boolean
+    cantidad?: { item: ItemCatalogo; punto?: PuntoVenta; altaId: string }
+    errorOpcion?: Error_Opcion_Ingrediente
+  }
+  | { tipo: 'manual' | 'foto' }
+
+const nombresHoja = {
+  catalogo: 'Producto encontrado en tu catálogo',
+  buscando: 'Buscando producto',
+  nuevo: 'Ficha nueva de producto',
+  manual: 'Entrada manual del código',
+  foto: 'Lectura de código desde una foto',
+} satisfies Record<Hoja['tipo'], string>
 
 /** 7730205033047 → "7 730205 033047" (formato de la etiqueta EAN-13). */
 const legible = (c: string) => (c.length === 13 ? `${c[0]} ${c.slice(1, 7)} ${c.slice(7)}` : c)
 
-export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }) {
-  const { recetas, catalogo, despachar } = useDatos()
+export function Escaner({ recetaId, demo, manual = false }: { recetaId?: string; demo?: string; manual?: boolean }) {
+  const { recetas, catalogo, catalogos, despachar } = useDatos()
   const receta = recetas.find((r) => r.id === recetaId)
-  const [hoja, setHoja] = useState<Hoja | null>(null)
+  const [hoja, setHoja] = useState<Hoja | null>(manual ? { tipo: 'nuevo', codigo: '' } : null)
   const [rafaga, setRafaga] = useState(true)
   const [agregados, setAgregados] = useState(0)
   const archivoRef = useRef<HTMLInputElement>(null)
-  const volver = receta ? `#/receta/${receta.id}` : '#/'
+  const volver = receta ? `#/receta/${receta.id}` : manual ? '#/ingredientes' : '#/'
 
-  // Orden de búsqueda: catálogo propio → Open Food Facts → carga manual / pendiente.
-  const manejarCodigo = useCallback(
-    async (codigo: string) => {
+  const consultaRef = useRef<AbortController | null>(null)
+  const lecturaFoto = useRef<AbortController | null>(null)
+  const hojaActiva = useRef(Boolean(manual))
+  const [avisoFoto, setAvisoFoto] = useState('')
+  const cambiarHoja = useCallback((siguiente: Hoja | null) => {
+    hojaActiva.current = siguiente !== null
+    setHoja(siguiente)
+  }, [])
+  function cerrarHoja() {
+    consultaRef.current?.abort()
+    consultaRef.current = null
+    lecturaFoto.current?.abort()
+    lecturaFoto.current = null
+    if (manual) window.location.hash = volver
+    else cambiarHoja(null)
+  }
+
+  const manejarCodigo = useCallback(async (entrada: string, desdeFormulario = false) => {
+    const codigo = codigoNormalizado(entrada)
+    if (!codigo || consultaRef.current || (!desdeFormulario && (hojaActiva.current || lecturaFoto.current))) return
+    const propio = catalogo.find((i) => claveCodigo(i.codigo) === claveCodigo(codigo))
+    if (propio) {
       avisarDeteccion()
-      const propio = catalogo.find((i) => i.codigo === codigo)
-      if (propio) {
-        setHoja({ tipo: 'catalogo', codigo, item: propio })
-        return
-      }
-      setHoja({ tipo: 'buscando', codigo })
-      try {
-        const resultados = await buscarProductoEnFuentes(codigo)
-        setHoja({ tipo: 'nuevo', codigo, resultados, pendiente: false })
-      } catch {
-        setHoja({ tipo: 'nuevo', codigo, resultados: [], pendiente: true })
-      }
-    },
-    [catalogo],
-  )
+      cambiarHoja({ tipo: 'catalogo', codigo, item: propio })
+      return
+    }
+    if (codigoInterno(codigo)) {
+      cambiarHoja({ tipo: 'nuevo', codigo, interno: true, aviso: 'Código interno o de peso variable.' })
+      return
+    }
+    avisarDeteccion()
+    const control = new AbortController()
+    consultaRef.current = control
+    cambiarHoja({ tipo: 'buscando', codigo })
+    const tiempoMaximo = window.setTimeout(() => control.abort(), 16000)
+    const { estado, resultados } = await buscarProductoEnFuentes(codigo, control.signal)
+      .finally(() => window.clearTimeout(tiempoMaximo))
+    if (consultaRef.current !== control) return
+    const resultado = resultados[0]
+    const [marca, categoria] = await Promise.all([
+      resolverSugerenciaIngrediente(catalogos, 'marca', resultado?.marca),
+      resolverSugerenciaIngrediente(catalogos, 'categoria', resultado?.categoria),
+    ])
+    if (consultaRef.current !== control) return
+    consultaRef.current = null
+    const avisos: Record<ConsultaProducto['estado'], string> = {
+      encontrado: resultado?.nombre
+        ? `Encontrado en ${resultado.fuenteNombre}. Revisá los datos del envase.`
+        : `Ficha parcial de ${resultado?.fuenteNombre}. Completá los datos del envase.`,
+      'no-encontrado': 'No encontramos el producto en las fuentes consultadas. Podés cargarlo a mano.',
+      'sin-conexion': 'Sin conexión. Podés guardarlo a mano y reutilizarlo sin internet.',
+      indisponible: 'La búsqueda está temporalmente indisponible. Podés cargarlo a mano.',
+    }
+    cambiarHoja({ tipo: 'nuevo', codigo, resultado, sugerencias: { marca, categoria }, aviso: avisos[estado] })
+  }, [catalogo, catalogos, cambiarHoja])
 
-  const { videoRef, estado, linterna, alternarLinterna, cambiarCamara, variasCamaras } = useLectorCodigos(manejarCodigo, hoja !== null)
+  const { videoRef, estado, linterna, alternarLinterna, cambiarCamara, variasCamaras } = useLectorCodigos(manejarCodigo, hoja !== null, !manual)
 
   useEffect(() => {
-    // Para probar sin cámara: #/escanear?receta=torta-zanahoria&demo=7730205033047
-    if (demo) void manejarCodigo(demo)
+    let activo = true
+    if (demo) queueMicrotask(() => { if (activo) void manejarCodigo(demo, true) })
+    return () => {
+      activo = false
+      consultaRef.current?.abort()
+      consultaRef.current = null
+      lecturaFoto.current?.abort()
+      lecturaFoto.current = null
+    }
   }, []) // solo al abrir
 
-  function agregar(item: ItemCatalogo, cantidad: number, unidad: Unidad) {
+  async function agregar(item: ItemCatalogo, cantidad: number, unidad: Unidad, nuevo = false, punto?: PuntoVenta,
+    lineaId: string = nuevoId(), alRechazarOpcion?: (error: Error_Opcion_Ingrediente) => void) {
     if (!receta) return
-    despachar({ tipo: 'agregarLinea', recetaId: receta.id, linea: { id: nuevoId(), itemId: item.id, cantidad, unidad } })
+    const uso = { recetaId: receta.id, linea: { id: lineaId, itemId: item.id, cantidad, unidad } }
+    if (!await despachar(nuevo ? { tipo: 'agregarItem', item, punto, uso } : { tipo: 'agregarLinea', ...uso }, alRechazarOpcion)) return
     setAgregados((n) => n + 1)
-    if (rafaga) setHoja(null)
+    if (rafaga && !manual) cambiarHoja(null)
     else window.location.hash = volver
   }
+
+  const pasoCantidad = hoja?.tipo === 'nuevo' ? hoja.cantidad : undefined
+  const mostrandoCantidad = hoja?.tipo === 'nuevo' && Boolean(pasoCantidad && !hoja.errorOpcion)
 
   return (
     <div className="fixed inset-0 mx-auto max-w-[480px] overflow-hidden bg-noche text-[#F6EEE3]">
       <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
 
-      {estado !== 'activa' && estado !== 'iniciando' && (
+      {!hoja && !manual && estado !== 'activa' && estado !== 'iniciando' && (
         <div className="absolute left-1/2 top-[212px] z-10 flex w-[258px] -translate-x-1/2 flex-col gap-1.5 rounded-2xl bg-noche/90 px-3.5 py-3 text-center text-sm leading-snug">
           {estado === 'sin-permiso' && (
             <>
@@ -91,7 +153,7 @@ export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }
             </>
           )}
           {estado === 'sin-lector' && (
-            <span>La cámara funciona, pero no se pudo cargar el lector. Revisá la conexión y volvé a abrir el escáner, o escribí el código.</span>
+            <span>El lector de cámara no está disponible. Volvé a abrir el escáner, escribí el código o usá una foto.</span>
           )}
           {estado === 'no-soportado' && <span>Este navegador no permite usar la cámara. Escribí el código o usá una foto.</span>}
         </div>
@@ -124,7 +186,7 @@ export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }
         </button>
       </div>
 
-      {receta && (
+      {receta && !manual && (
         <div className="absolute inset-x-0 top-[84px] flex justify-center">
           <button
             role="switch"
@@ -140,7 +202,7 @@ export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }
         </div>
       )}
 
-      {/* Recuadro guía */}
+      {!manual && <>
       <div className="pointer-events-none absolute left-1/2 top-[196px] h-[170px] w-[290px] -translate-x-1/2" aria-hidden="true">
         <div className="absolute left-0 top-0 size-9 rounded-tl-[14px] border-l-4 border-t-4 border-manteca" />
         <div className="absolute right-0 top-0 size-9 rounded-tr-[14px] border-r-4 border-t-4 border-manteca" />
@@ -157,7 +219,7 @@ export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }
 
       <div className="absolute inset-x-0 top-[446px] flex justify-center gap-2">
         <button
-          onClick={() => setHoja({ tipo: 'manual' })}
+          onClick={() => cambiarHoja({ tipo: 'manual' })}
           className="flex h-11 items-center gap-2 rounded-full border border-[#5C524A] bg-black/35 px-4 text-sm font-medium"
         >
           <IconoTeclado tam={18} />
@@ -189,82 +251,91 @@ export function Escaner({ recetaId, demo }: { recetaId?: string; demo?: string }
             const archivo = e.target.files?.[0]
             e.target.value = ''
             if (!archivo) return
-            const codigo = await leerDeImagen(archivo).catch(() => undefined)
-            if (codigo) void manejarCodigo(codigo)
-            else alert('No encontramos un código en esa imagen.')
+            if (lecturaFoto.current || hojaActiva.current) return
+            const control = new AbortController()
+            lecturaFoto.current = control
+            setAvisoFoto('')
+            cambiarHoja({ tipo: 'foto' })
+            const codigo = await leerDeImagen(archivo, control.signal).catch(() => undefined)
+            if (lecturaFoto.current !== control) return
+            lecturaFoto.current = null
+            if (codigo) void manejarCodigo(codigo, true)
+            else {
+              cambiarHoja(null)
+              setAvisoFoto('No encontramos un código válido en esa imagen.')
+            }
           }}
         />
       </div>
 
+      {avisoFoto && <p role="status" className="absolute inset-x-4 top-[545px] rounded-xl bg-black/60 p-3 text-center">{avisoFoto}</p>}
+      <button type="button" onClick={() => cambiarHoja({ tipo: 'nuevo', codigo: '' })} className="absolute left-1/2 top-[500px] h-10 -translate-x-1/2 whitespace-nowrap rounded-full border border-[#5C524A] bg-black/35 px-4 text-sm font-medium">Cargar sin código</button>
+      </>}
       {hoja && (
         <section
-          aria-label="Producto detectado"
+          aria-label={mostrandoCantidad ? 'Cantidad en la receta'
+            : hoja.tipo === 'nuevo' && hoja.resultado ? 'Ficha nueva con datos encontrados' : nombresHoja[hoja.tipo]}
           className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col gap-3.5 overflow-y-auto rounded-t-[26px] bg-fondo px-[18px] pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-cacao"
         >
           <div className="h-[5px] w-10 self-center rounded-full bg-borde-fuerte" />
           {hoja.tipo === 'manual' ? (
-            <CodigoManual alCancelar={() => setHoja(null)} alConfirmar={(c) => void manejarCodigo(c)} />
-          ) : (
+            <CodigoManual alCancelar={cerrarHoja} alConfirmar={(c) => void manejarCodigo(c, true)} />
+          ) : hoja.tipo === 'foto' ? (<>
+            <p role="status">Leyendo la foto…</p>
+            <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Cancelar</button>
+          </>
+          ) : 'codigo' in hoja && (
             <>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-sm font-semibold text-pistacho">
-                  <IconoCheck tam={18} />
-                  Detectado
-                </span>
-                <span className="numeros text-[13px] tracking-[0.04em] text-tinta-suave">{legible(hoja.codigo)}</span>
+                <h2 className="m-0 font-display text-lg font-semibold">
+                  {hoja.tipo === 'catalogo' ? 'En tu catálogo' : mostrandoCantidad ? 'Cantidad en la receta' : 'Ficha de producto'}
+                </h2>
+                {hoja.codigo && <span className="numeros text-[13px] text-tinta-suave">{legible(hoja.codigo)}</span>}
               </div>
-
-              {hoja.tipo === 'buscando' && <p className="m-0 py-3 text-tinta-media">Buscando en Ta-Ta, El Dorado, Open Food Facts y UPCitemdb…</p>}
-
-              {hoja.tipo === 'catalogo' && (
-                <>
-                  <ProductoFila
-                    item={hoja.item}
-                    insignia={<span className="rounded-md bg-pistacho-claro px-2 py-0.5 text-xs font-semibold text-pistacho">En tu catálogo</span>}
+              {hoja.tipo === 'buscando' && <>
+                <p role="status">Buscando en fuentes externas…</p>
+                <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Cancelar</button>
+              </>}
+              {hoja.tipo === 'catalogo' && <>
+                <ProductoFila item={hoja.item} insignia={<IconoCheck tam={18} />} />
+                {hoja.item.archivado && <p role="status">Este producto está archivado. Podés consultar su historial, pero no agregarlo a otra receta.</p>}
+                {receta && !hoja.item.archivado && <FormCantidad item={hoja.item} textoBoton={rafaga ? 'Agregar y seguir' : 'Agregar'} alConfirmar={(c, u) => agregar(hoja.item, c, u)} />}
+                <a href={`#/ingrediente/${hoja.item.id}`} className="text-frutilla underline">Ver ficha del producto</a>
+                <button type="button" onClick={cerrarHoja} className="min-h-11 rounded-xl border border-borde-fuerte">Volver al escáner</button>
+              </>}
+              {hoja.tipo === 'nuevo' && <>
+                <div hidden={mostrandoCantidad}>
+                  {hoja.errorOpcion && <p className="mb-3 mt-0 rounded-xl bg-aviso-fondo px-3 py-2 text-sm text-aviso" role="alert">
+                    {hoja.errorOpcion.message}
+                  </p>}
+                  <FormProducto key={hoja.codigo} resultado={hoja.resultado} sugerencias={hoja.sugerencias} aviso={hoja.aviso}
+                    codigo={hoja.interno ? undefined : hoja.codigo || undefined}
+                    codigoInterno={hoja.interno ? hoja.codigo : undefined}
+                    textoBoton={receta ? 'Siguiente' : 'Guardar en el catálogo'}
+                    alCancelar={cerrarHoja}
+                    alGuardar={async (item, punto) => {
+                      if (receta) cambiarHoja({
+                        ...hoja, cantidad: { item, punto, altaId: pasoCantidad?.altaId ?? nuevoId() }, errorOpcion: undefined,
+                      })
+                      else if (await despachar({ tipo: 'agregarItem', item, punto })) window.location.hash = `#/ingrediente/${item.id}`
+                    }}
                   />
-                  {receta ? (
-                    <FormCantidad
-                      key={hoja.codigo}
-                      item={hoja.item}
-                      textoBoton={rafaga ? 'Agregar y seguir' : 'Agregar'}
-                      alConfirmar={(c, u) => agregar(hoja.item, c, u)}
-                      secundario={
-                        <a href={`#/ingrediente/${hoja.item.id}`} className="flex h-14 flex-1 items-center justify-center rounded-2xl border-[1.5px] border-borde-fuerte font-semibold text-cacao no-underline">
-                          Ver ficha
-                        </a>
-                      }
-                    />
-                  ) : (
-                    <div className="flex gap-2.5">
-                      <button onClick={() => setHoja(null)} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">
-                        Seguir escaneando
-                      </button>
-                      <a href={`#/ingrediente/${hoja.item.id}`} className="flex h-14 flex-[2] items-center justify-center rounded-2xl bg-frutilla font-semibold text-tarjeta no-underline">
-                        Ver ficha
-                      </a>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {hoja.tipo === 'nuevo' && (
-                <ProductoNuevo
-                  key={hoja.codigo}
-                  codigo={hoja.codigo}
-                  resultados={hoja.resultados}
-                  pendiente={hoja.pendiente}
-                  conReceta={Boolean(receta)}
-                  textoBoton={receta ? (rafaga ? 'Agregar y seguir' : 'Agregar') : 'Guardar en el catálogo'}
-                  alCancelar={() => setHoja(null)}
-                  alGuardar={(item, punto, cantidad, unidad) => {
-                    despachar({ tipo: 'agregarItem', item, punto })
-                    if (receta && cantidad && unidad) agregar(item, cantidad, unidad)
-                    else setHoja({ tipo: 'catalogo', codigo: hoja.codigo, item })
-                  }}
-                />
-              )}
+                </div>
+                {pasoCantidad && <div hidden={!mostrandoCantidad}>
+                  <div className="flex flex-col gap-3.5">
+                    <ProductoFila item={pasoCantidad.item} insignia={null} />
+                    <FormCantidad item={pasoCantidad.item} textoBoton={rafaga && !manual ? 'Agregar y seguir' : 'Guardar y agregar'}
+                      alConfirmar={(c, u) => {
+                        const { item, punto, altaId } = pasoCantidad
+                        return agregar(item, c, u, true, punto, altaId, (errorOpcion) => cambiarHoja({ ...hoja, errorOpcion }))
+                      }}
+                      secundario={<button type="button" onClick={cerrarHoja} className="min-h-12 flex-1 rounded-xl border border-borde-fuerte">Cancelar</button>} />
+                  </div>
+                </div>}
+              </>}
             </>
           )}
+
         </section>
       )}
     </div>
@@ -291,13 +362,14 @@ function ProductoFila({ item, insignia }: { item: ItemCatalogo; insignia: ReactN
 
 function CodigoManual({ alConfirmar, alCancelar }: { alConfirmar: (c: string) => void; alCancelar: () => void }) {
   const [codigo, setCodigo] = useState('')
-  const valido = /^\d{8}$|^\d{12,13}$/.test(codigo)
+  const [upce, setUpce] = useState(false)
+  const valido = codigoNormalizado(codigo, upce ? 'upc_e' : undefined)
   return (
     <form
       className="flex flex-col gap-3.5"
       onSubmit={(e) => {
         e.preventDefault()
-        if (valido) alConfirmar(codigo)
+        if (valido) alConfirmar(valido)
       }}
     >
       <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
@@ -306,133 +378,21 @@ function CodigoManual({ alConfirmar, alCancelar }: { alConfirmar: (c: string) =>
           autoFocus
           inputMode="numeric"
           value={codigo}
-          onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))}
+          onChange={(e) => setCodigo(e.target.value)}
           placeholder="7730000000000"
           className="numeros h-[52px] rounded-[14px] border-[1.5px] border-borde-fuerte bg-tarjeta px-3.5 text-xl text-cacao outline-none focus:border-frutilla"
         />
       </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={upce} onChange={(e) => setUpce(e.target.checked)} /> Es un UPC-E de 8 dígitos
+      </label>
+      {codigo && !valido && <p className="m-0 text-sm text-aviso">Revisá los dígitos y el formato del código.</p>}
       <div className="flex gap-2.5">
         <button type="button" onClick={alCancelar} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">
           Cancelar
         </button>
         <button type="submit" disabled={!valido} className="h-14 flex-[2] rounded-2xl bg-frutilla font-semibold text-tarjeta disabled:opacity-45">
           Buscar código
-        </button>
-      </div>
-    </form>
-  )
-}
-
-function ProductoNuevo({
-  codigo,
-  resultados,
-  pendiente,
-  conReceta,
-  textoBoton,
-  alGuardar,
-  alCancelar,
-}: {
-  codigo: string
-  resultados: ResultadoProducto[]
-  pendiente: boolean
-  conReceta: boolean
-  textoBoton: string
-  alGuardar: (item: ItemCatalogo, punto?: PuntoVenta, cantidad?: number, unidad?: Unidad) => void
-  alCancelar: () => void
-}) {
-  const { puntos } = useDatos()
-  const principal = resultados[0]
-  // Solo un precio en pesos uruguayos sirve como precio de compra.
-  const conPrecio = resultados.find((r) => r.precio && (r.moneda ?? 'UYU') === 'UYU')
-  const conPresentacion = resultados.find((r) => r.presentacion)
-  const [nombre, setNombre] = useState(principal?.nombre ?? (pendiente ? `Pendiente de identificar (${codigo})` : ''))
-  const [compra, setCompra] = useState<DatosCompra | null>(null)
-  const [listo, setListo] = useState(false)
-  const [id] = useState(nuevoId)
-
-  // Si el precio viene de un supermercado que ya está en tus puntos de venta, se usa ese punto.
-  const puntoWeb = conPrecio
-    ? puntos.find((p) => p.nombre.toLowerCase().includes(conPrecio.fuenteNombre.toLowerCase()))
-    : undefined
-
-  const item: ItemCatalogo = {
-    id,
-    tipo: 'ingrediente',
-    nombre: nombre.trim(),
-    marca: principal?.marca,
-    codigo,
-    categoria: 'Sin categoría',
-    presentacion: compra?.presentacion ?? { cantidad: 1, unidad: 'u' },
-    merma: 0,
-    usos: [],
-    precios: compra?.precio ? [compra.precio] : [],
-    puntoPreferidoId: compra?.precio?.puntoId,
-    tono: '#EDE2CB',
-    foto: principal?.imagen,
-  }
-
-  const otrosNombres = [...new Set(resultados.slice(1).map((r) => r.nombre))].filter((n) => n !== nombre)
-  const aviso = pendiente
-    ? 'Sin conexión: queda pendiente de identificar y se busca solo cuando vuelva internet.'
-    : principal
-      ? `Encontrado en ${[...new Set(resultados.map((r) => r.fuenteNombre))].join(', ')}. Revisá los datos.`
-      : 'No está en Ta-Ta, El Dorado, Open Food Facts ni UPCitemdb. Cargalo a mano: queda en tu catálogo para la próxima.'
-
-  if (listo && conReceta) {
-    return (
-      <>
-        <ProductoFila item={item} insignia={<span className="rounded-md bg-aviso-fondo px-2 py-0.5 text-xs font-semibold text-aviso">Nuevo</span>} />
-        <FormCantidad item={item} textoBoton={textoBoton} alConfirmar={(c, u) => alGuardar(item, compra?.puntoNuevo, c, u)} />
-      </>
-    )
-  }
-
-  return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!item.nombre || !compra) return
-        if (conReceta) setListo(true)
-        else alGuardar(item, compra.puntoNuevo)
-      }}
-    >
-      <p className={`m-0 rounded-xl px-3 py-2 text-[13px] font-medium ${pendiente ? 'bg-aviso-fondo text-aviso' : 'bg-tarjeta text-tinta-media'}`}>
-        {aviso}
-      </p>
-      <label className="flex flex-col gap-1.5 text-[13px] font-medium text-tinta-media">
-        Nombre
-        <input
-          value={nombre}
-          onChange={(e) => setNombre(e.target.value)}
-          className="h-[52px] rounded-[14px] border-[1.5px] border-borde-fuerte bg-tarjeta px-3.5 text-lg text-cacao outline-none focus:border-frutilla"
-        />
-      </label>
-      {otrosNombres.length > 0 && (
-        <div className="-mt-1 flex flex-wrap gap-1.5">
-          {otrosNombres.slice(0, 3).map((n) => (
-            <button type="button" key={n} onClick={() => setNombre(n)} className="rounded-full border border-borde-fuerte px-2.5 py-1 text-left text-[13px]">
-              {n}
-            </button>
-          ))}
-        </div>
-      )}
-      <CamposCompra
-        inicial={{
-          presentacion: conPresentacion?.presentacion,
-          precio: conPrecio?.precio,
-          puntoId: puntoWeb?.id,
-          puntoNombre: conPrecio && !puntoWeb ? conPrecio.fuenteNombre : undefined,
-        }}
-        onCambio={setCompra}
-      />
-      {conPrecio && <p className="-mt-1 m-0 text-xs text-tinta-suave">Precio tomado de la web de {conPrecio.fuenteNombre}; corregilo si pagaste otro.</p>}
-      <div className="flex gap-2.5">
-        <button type="button" onClick={alCancelar} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">
-          Descartar
-        </button>
-        <button type="submit" disabled={!item.nombre || !compra} className="h-14 flex-[2] rounded-2xl bg-frutilla font-semibold text-tarjeta disabled:opacity-45">
-          {conReceta ? 'Siguiente' : textoBoton}
         </button>
       </div>
     </form>

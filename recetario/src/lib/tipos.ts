@@ -5,12 +5,15 @@ export type Estado = 'idea' | 'probada' | 'lista'
 export interface PuntoVenta {
   id: string
   nombre: string
+  localidad?: string
   mapsUrl?: string
   notas?: string
+  archivado?: boolean
 }
 
 export interface PrecioEnPunto {
-  puntoId: string
+  puntoId?: string
+  puntoNombre?: string
   /** Lo que se pagó por la presentación (ej. $99 por 900 ml). */
   precio: number
   /** Si en este punto se vende en otro tamaño que el habitual del producto. */
@@ -19,15 +22,36 @@ export interface PrecioEnPunto {
   fuente?: 'manual' | 'web' // 'web' = tomado de la tienda online del supermercado
 }
 
+export interface EtiquetaProducto {
+  fuente: string
+  enlace?: string
+  ingredientes?: string
+  alergenos?: string
+  nutricion?: string
+}
+
 export interface ItemCatalogo {
   id: string
+  archivado?: boolean
   tipo: 'ingrediente' | 'insumo'
   nombre: string
   marca?: string
+  marcaId?: string
+  variante?: string
   codigo?: string
+  codigoInterno?: string
   categoria: string
+  categoriaId?: string
+  contenidoNeto?: Presentacion
+  /** El neto se informó sin establecer qué presentación o precios le corresponden. */
+  contenidoNetoSinAsociar?: true
+  etiqueta?: EtiquetaProducto
+  creditoFoto?: string
+  fotoId?: string
   /** Presentación habitual de compra: 1 kg, 500 g, 900 ml, 30 u… */
   presentacion: Presentacion
+  /** La presentación solo indica una unidad de uso elegida al crear la ficha. */
+  presentacionProvisional?: true
   merma: number // 0–1
   coccionMin?: number
   usos: string[]
@@ -52,7 +76,9 @@ export interface LineaReceta {
   unidad: Unidad
   merma?: number // si difiere de la del catálogo
   puntoId?: string // si difiere del preferido
+  puntoNombre?: string
   nota?: string
+  pendiente?: { motivo: 'ingredienteEliminado'; nombre: string }
 }
 
 export interface Paso {
@@ -64,6 +90,7 @@ export interface Paso {
 
 export type Rendimiento =
   | { tipo: 'peso'; totalGramos: number; porcionGramos: number }
+  | { tipo: 'volumen'; totalMl: number; porcionMl: number }
   | { tipo: 'unidades'; cantidad: number }
 
 export interface Receta {
@@ -77,8 +104,15 @@ export interface Receta {
   pasos: Paso[]
   precioVenta?: { precio: number; metodo: MetodoPrecio }
   notas?: string
+  numeroFicha?: string
+  preparacionMin?: number
+  coccionMin?: number
+  emplatado?: string
+  utensilios?: string
+  nutricion?: string
   tono: string
   foto?: string
+  fotoId?: string
 }
 
 export interface Configuracion {

@@ -1,0 +1,22 @@
+# Lecciones aprendidas
+
+- En PowerShell cita los refs de Orca como `'@e21'`: un ref sin comillas puede interpretarse como splatting y perder el argumento.
+- Al importar dependencias preempaquetadas de Vite desde un ensayo `orca eval`, comprueba sus exports: un módulo CommonJS puede exponer solo `default`, aunque el código fuente use imports nombrados.
+- En Windows PowerShell usa las sobrecargas de .NET disponibles: `String.Replace` admite dos argumentos, no un contador de reemplazos. Para una inserción única usa un parche contextual.
+- Al personalizar la cabecera del protocolo Supabase, usa `X-Client-Info`, el mismo casing que el valor predeterminado del SDK. Una clave adicional en minúsculas puede combinar ambos valores en HTTP y romper una comparación exacta de RLS; verifica la cabecera efectiva y una operación autenticada real.
+
+- Antes de usar datos de ejemplo como fixture de una prueba nueva, comprueba que contienen las referencias que vas a afirmar. Una compra en un lugar no implica `puntoPreferidoId`: crea una ficha sintética explícita para probar esa preferencia y conserva las aserciones del comportamiento.
+- Al pasar JavaScript a `orca eval` desde PowerShell, usa un argumento exterior con comillas dobles y literales JavaScript con comillas simples; evita comillas dobles interiores que PowerShell puede quitar al invocar el ejecutable.
+- Al reemplazar una línea pendiente, conserva su ID y nota aunque cambien el ingrediente, la cantidad y la unidad. Verifica el reemplazo y la eliminación por separado para detectar pérdida de contexto.
+- No rechaces un lugar solo porque todavía no llegó al dispositivo: conserva referencias históricas/en tránsito y rechaza nuevas selecciones cuando exista evidencia de archivo o baja. Los lotes usan un Web Lock compartido desde la validación hasta la persistencia; la gestión usa el mismo lock exclusivo. No uses un lock exclusivo para los lotes: sus operaciones idempotentes deben alcanzar las barreras concurrentes sin bloquearse entre sí. Prueba ambos órdenes lote/baja.
+- Después de una RPC de baja/archivo, adopta el contenido y la revisión canónicos del servidor; nunca marques una copia local vieja con una revisión nueva. Prueba compras remotas todavía no recibidas y un reloj local adelantado; si falla la lectura canónica, informa el estado pendiente sin reconstruir la fila.
+- Los GET de PostgREST pueden reintentar automáticamente un HTTP 503. La lectura canónica posterior a una RPC usa `retry(false)` para liberar el lock local y comunicar el pendiente sin encadenar esperas; conserva la prueba de corte y sus aserciones, en vez de ocultar la espera aumentando el timeout.
+- Un ID GTIN eliminado sigue reservado por su tombstone. El formulario de recreación debe elegir su UUID alternativo estable y comprobar la ficha persistida mediante la ruta real; encontrar un documento eliminado nunca equivale a un alta exitosa.
+- Si Windows bloquea un script de pruebas local por su política de ejecución, ejecuta su contenido revisado como un scriptblock en PowerShell, sin cambiar la política del equipo. En los scripts, pasa arrays de argumentos a los helpers mediante su parámetro nombrado.
+
+- Antes de adoptar un archivo remoto, conserva duraderamente cualquier edición local pendiente con ambas versiones y su revisión. La prioridad del archivo no autoriza perder compras ni reactivar el registro; prueba el resolvedor con relojes adelantados y registros independientes.
+- Una comparación HTTP previa a una RPC no evita carreras. Exige CAS de las revisiones esperadas dentro del mismo bloqueo transaccional y rechaza sin mutación si cambiaron; los reintentos deben conservar instantáneas e historial.
+- Identifica un borrador por su versión local normalizada, no por cada comparación remota. Al descartarlo explícitamente conserva solo un marcador técnico para que un reintento no reconstruya sus datos.
+- Antes de un clic sintético en navegador, desplaza el control visible con scrollIntoView y delimita el selector a su ficha. Un control fuera del viewport es un fallo del ensayo; conserva las aserciones del flujo y corrige el desplazamiento.
+
+- Al reemplazar una línea pendiente, pasa su cantidad y unidad al formulario cuando sean compatibles con el nuevo producto; si cambia la familia exige entrada explícita sin conversión inferida. Las pruebas de componente también deben usar fixtures con todos los campos obligatorios y ejecutar TypeScript desde recetario/, donde está package.json.

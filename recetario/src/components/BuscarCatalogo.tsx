@@ -4,15 +4,16 @@ import type { ItemCatalogo } from '../lib/tipos'
 import { HojaInferior, Miniatura } from './comunes'
 import { FormCantidad } from './FormCantidad'
 import { IconoBuscar } from './Iconos'
+import { coincideProducto } from '../lib/catalogo'
 
-export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCerrar: () => void }) {
-  const { catalogo, despachar } = useDatos()
+export function BuscarCatalogo({ recetaId, lineaId, alCerrar }: { recetaId: string; lineaId?: string; alCerrar: () => void }) {
+  const { catalogo, recetas, despachar } = useDatos()
+  const original = recetas.find(r => r.id === recetaId)?.lineas.find(l => l.id === lineaId)
   const [q, setQ] = useState('')
   const [elegido, setElegido] = useState<ItemCatalogo>()
 
   const resultados = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    return catalogo.filter((i) => !t || i.nombre.toLowerCase().includes(t) || i.marca?.toLowerCase().includes(t)).slice(0, 12)
+    return catalogo.filter((i) => !i.archivado && coincideProducto(i, q)).slice(0, 12)
   }, [catalogo, q])
 
   return (
@@ -20,15 +21,17 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
       {elegido ? (
         <FormCantidad
           item={elegido}
-          textoBoton="Agregar a la receta"
+          inicial={original}
+          textoBoton={lineaId ? 'Reemplazar ingrediente' : 'Agregar a la receta'}
           secundario={
             <button type="button" onClick={() => setElegido(undefined)} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">
               Volver
             </button>
           }
-          alConfirmar={(cantidad, unidad) => {
-            despachar({ tipo: 'agregarLinea', recetaId, linea: { id: nuevoId(), itemId: elegido.id, cantidad, unidad } })
-            alCerrar()
+          alConfirmar={async (cantidad, unidad) => {
+            const linea = { id: lineaId ?? nuevoId(), itemId: elegido.id, cantidad, unidad }
+            if (await despachar(lineaId ? { tipo: 'resolverLinea', recetaId, lineaId, reemplazo: linea }
+              : { tipo: 'agregarLinea', recetaId, linea })) alCerrar()
           }}
         />
       ) : (
@@ -41,7 +44,7 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Ej: harina, bandeja…"
+              placeholder="Nombre, marca o código"
               className="flex-1 bg-transparent text-base text-cacao outline-none placeholder:text-tinta-suave"
             />
           </label>
@@ -63,8 +66,9 @@ export function BuscarCatalogo({ recetaId, alCerrar }: { recetaId: string; alCer
                 </button>
               </li>
             ))}
-            {resultados.length === 0 && <li className="py-4 text-center text-tinta-suave">No está en el catálogo. Probá escaneando.</li>}
+            {resultados.length === 0 && <li className="py-4 text-center text-tinta-suave">No está en el catálogo.</li>}
           </ul>
+          {!lineaId && <a className="text-frutilla underline" href={`#/escanear?receta=${encodeURIComponent(recetaId)}&manual=1`}>Cargar producto sin código</a>}
         </>
       )}
     </HojaInferior>
