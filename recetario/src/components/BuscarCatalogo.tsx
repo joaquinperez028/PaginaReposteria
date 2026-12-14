@@ -7,7 +7,8 @@ import { IconoBuscar } from './Iconos'
 import { coincideProducto } from '../lib/catalogo'
 
 export function BuscarCatalogo({ recetaId, lineaId, alCerrar }: { recetaId: string; lineaId?: string; alCerrar: () => void }) {
-  const { catalogo, despachar } = useDatos()
+  const { catalogo, recetas, despachar } = useDatos()
+  const original = recetas.find(r => r.id === recetaId)?.lineas.find(l => l.id === lineaId)
   const [q, setQ] = useState('')
   const [elegido, setElegido] = useState<ItemCatalogo>()
 
@@ -20,6 +21,7 @@ export function BuscarCatalogo({ recetaId, lineaId, alCerrar }: { recetaId: stri
       {elegido ? (
         <FormCantidad
           item={elegido}
+          inicial={original}
           textoBoton={lineaId ? 'Reemplazar ingrediente' : 'Agregar a la receta'}
           secundario={
             <button type="button" onClick={() => setElegido(undefined)} className="h-14 flex-1 rounded-2xl border-[1.5px] border-borde-fuerte font-semibold">

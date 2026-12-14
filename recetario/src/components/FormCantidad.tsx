@@ -11,17 +11,20 @@ export function FormCantidad({
   textoBoton,
   alConfirmar,
   secundario,
+  inicial,
 }: {
   item: ItemCatalogo
   textoBoton: string
   alConfirmar: (cantidad: number, unidad: Unidad) => void | Promise<void>
   secundario?: ReactNode
+  inicial?: { cantidad: number; unidad: Unidad }
 }) {
   const unidades = unidadesCompatibles(unidadBase(item))
   const unidadInicial = unidades.includes('g') ? 'g' : unidades.includes('ml') ? 'ml' : unidades[0]
-  const [unidadElegida, setUnidad] = useState<Unidad>(unidadInicial)
+  const compatible = inicial && unidades.includes(inicial.unidad) ? inicial : undefined
+  const [unidadElegida, setUnidad] = useState<Unidad>(compatible?.unidad ?? unidadInicial)
   const unidad = unidades.includes(unidadElegida) ? unidadElegida : unidadInicial
-  const [texto, setTexto] = useState('')
+  const [texto, setTexto] = useState(compatible ? String(compatible.cantidad) : '')
   const [guardando, setGuardando] = useState(false)
   const cantidad = Number(texto.replace(',', '.'))
   const valida = texto !== '' && Number.isFinite(cantidad) && cantidad > 0

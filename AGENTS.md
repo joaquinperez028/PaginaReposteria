@@ -13,3 +13,5 @@
 - Una comparación HTTP previa a una RPC no evita carreras. Exige CAS de las revisiones esperadas dentro del mismo bloqueo transaccional y rechaza sin mutación si cambiaron; los reintentos deben conservar instantáneas e historial.
 - Identifica un borrador por su versión local normalizada, no por cada comparación remota. Al descartarlo explícitamente conserva solo un marcador técnico para que un reintento no reconstruya sus datos.
 - Antes de un clic sintético en navegador, desplaza el control visible con scrollIntoView y delimita el selector a su ficha. Un control fuera del viewport es un fallo del ensayo; conserva las aserciones del flujo y corrige el desplazamiento.
+
+- Al reemplazar una línea pendiente, pasa su cantidad y unidad al formulario cuando sean compatibles con el nuevo producto; si cambia la familia exige entrada explícita sin conversión inferida. Las pruebas de componente también deben usar fixtures con todos los campos obligatorios y ejecutar TypeScript desde recetario/, donde está package.json.
